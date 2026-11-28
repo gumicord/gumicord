@@ -86,10 +86,13 @@ other platforms.
 
 ## Phase 4: Other platforms (future)
 
-- [ ] **FONT-T4.1** macOS adapter.
-  Needs a sunhook-based arm64 observer (the x86 `observe` is x86-only) and a
-  `sigs::macos::resolve_font` locator. `system_families()` already scans
-  `/System/Library/Fonts`, `/Library/Fonts`, and `~/Library/Fonts`.
+- [x] **FONT-T4.1** macOS adapter (phase 1: system fonts).
+  `gpui_font` gains a sunhook `Inline` detour on `resolve_font` (located by
+  `sigs::macos::resolve_font` from the `failed to resolve font` string) and
+  rewrites `Font.family` through the shared `rewrite()`. `system_families()`
+  scans `/System/Library/Fonts`, `/Library/Fonts`, and `~/Library/Fonts`. File
+  install stays Windows-only. Done when: the macos-15 CI build compiles it and a
+  macOS tester confirms `AC-FONT-1`/`AC-FONT-3`.
 - [x] **FONT-T4.2** Linux adapter (phase 1: system fonts).
   Linux x86-64 reuses the x86 `observe` and `desktop::resolve_font`, so the
   substitution works with no new hook. `system_families()` scans the standard
