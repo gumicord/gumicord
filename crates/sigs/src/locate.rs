@@ -762,6 +762,154 @@ pub(crate) fn arm64_b(site: usize, target: usize) -> Found<u32> {
    Ok(B | offset)
 }
 
+/// [`crate::desktop::linux_primary_display`] for Linux arm64, read through
+/// the typed index.
+///
+/// `primary_display(&self) -> Option<Rc<dyn PlatformDisplay>>` borrows the
+/// platform's `RefCell` and matches its client: `ldr f, [x0, #borrow]; mov x,
+/// #i64::MAX; cmp; b.hs; ldr k, [x0, #client]; add f, f, #1; str f, [x0,
+/// #borrow]; cmp k, #2; b.ne`. It returns in registers, never touching `x8`,
+/// and sits in the `Platform` vtable right after `displays`.
+#[cfg(any(
+   target_arch = "x86_64",
+   target_os = "macos",
+   all(target_os = "linux", target_arch = "aarch64")
+))]
+pub fn linux_primary_display(ix: &Index<'_>) -> Found<crate::desktop::LinuxPrimaryDisplay> {
+   const HEAD: usize = 16;
+   let this = ix.isa.arg(0).ok_or("no first argument register")?;
+   let slot = ix.isa.slot().ok_or("no return slot register")?;
+   let found = ix
+      .heads(HEAD, |head| borrows_and_matches(head, this, slot).is_some())
+      .iter()
+      .filter_map(|func| {
+         let borrow = borrows_and_matches(&func.head(HEAD), this, slot)?;
+         let code_at = |at: usize| {
+            ix.image
+               .read_usize(at)
+               .filter(|&func| ix.image.is_code(func))
+         };
+         let slots = ix
+            .image
+            .pointers_to(func.start)
+            .into_iter()
+            .filter(|&at| at >= 8 && code_at(at - 8).is_some() && code_at(at + 8).is_some())
+            .collect::<Vec<_>>();
+         let [at] = slots[..] else {
+            return None;
+         };
+         // `displays` borrows the same `RefCell`, and returns its `Vec` through
+         // the slot: empty, it is `{cap: 0, ptr: 8, len: 0}` there.
+         let displays = code_at(at - 8)?;
+         let displays_fn = ix.func(displays).ok()?;
+         let returns_vec = returns_empty_vec(&displays_fn.steps(), slot);
+         let same_cell =
+            borrow_checks(&displays_fn.head(HEAD), this).any(|(_, _, offset)| offset == borrow);
+         (returns_vec && same_cell).then_some(crate::desktop::LinuxPrimaryDisplay {
+            primary_display: func.start,
+            displays,
+         })
+      })
+      .collect::<Vec<_>>();
+   crate::one("Linux primary_display", &found)
+}
+
+/// Whether `steps` store an empty `Vec` of 8-aligned items through `slot`:
+/// `mov w, #8; str xzr, [slot, #16]; stp xzr, w, [slot]`, in any order.
+#[cfg(any(
+   target_arch = "x86_64",
+   target_os = "macos",
+   all(target_os = "linux", target_arch = "aarch64")
+))]
+fn returns_empty_vec(steps: &[Step], slot: Reg) -> bool {
+   const ZERO: Reg = 31;
+   steps.windows(3).any(|window| {
+      window.iter().any(|step| {
+         let Op::StorePair {
+            values: [ZERO, ptr],
+            base,
+            offset: 0,
+            size: 8,
+         } = step.op
+         else {
+            return false;
+         };
+         base == slot && window.iter().any(|set| matches!(set.op, Op::Imm { reg, value: 8 } if reg == ptr))
+      }) && window.iter().any(|step| {
+         matches!(step.op, Op::Store { value: crate::index::Value::Reg(ZERO), base, offset: 16, size: 8 } if base == slot)
+      })
+   })
+}
+
+/// The `RefCell` borrow flags `head` checks at `this`: `(step, flag register,
+/// offset)` for each `ldr flag, [this, #offset]` compared with `i64::MAX`.
+#[cfg(any(
+   target_arch = "x86_64",
+   target_os = "macos",
+   all(target_os = "linux", target_arch = "aarch64")
+))]
+fn borrow_checks(head: &[Step], this: Reg) -> impl Iterator<Item = (usize, Reg, isize)> + '_ {
+   head.iter().enumerate().filter_map(move |(at, step)| {
+      let Op::Load {
+         reg: flag,
+         base,
+         offset,
+         size: 8,
+      } = step.op
+      else {
+         return None;
+      };
+      let checked = head[at + 1..]
+         .iter()
+         .take(2)
+         .any(|next| matches!(next.op, Op::Imm { value, .. } if value == i64::MAX.cast_unsigned()));
+      (base == this && checked).then_some((at, flag, offset))
+   })
+}
+
+/// The borrow flag's offset when `head` borrows a `RefCell` at `this` and
+/// compares the word after the flag with 2, without reading a return slot.
+#[cfg(any(
+   target_arch = "x86_64",
+   target_os = "macos",
+   all(target_os = "linux", target_arch = "aarch64")
+))]
+fn borrows_and_matches(head: &[Step], this: Reg, slot: Reg) -> Option<isize> {
+   if head
+      .iter()
+      .any(|step| matches!(step.op, Op::Move { src, .. } if src == slot))
+   {
+      return None;
+   }
+   borrow_checks(head, this).find_map(|(at, flag, borrow)| {
+      let rest = &head[at + 1..];
+      let client_at = borrow.checked_add(8)?;
+      let increments = rest.iter().any(|next| {
+         matches!(next.op, Op::Offset { base, offset: 1, .. } if base == flag)
+      });
+      let stores = rest.iter().any(|next| {
+         matches!(next.op, Op::Store { base, offset, size: 8, .. } if base == this && offset == borrow)
+      });
+      let client = rest.iter().enumerate().find_map(|(i, next)| {
+         match next.op {
+            Op::Load {
+               reg,
+               base,
+               offset,
+               size: 8,
+            } if base == this && offset == client_at => Some((i, reg)),
+            _ => None,
+         }
+      });
+      let compares = client.is_some_and(|(i, kind)| {
+         rest[i + 1..]
+            .iter()
+            .any(|next| matches!(next.op, Op::Cmp { reg, value: 2 } if reg == kind))
+      });
+      (increments && stores && compares).then_some(borrow)
+   })
+}
+
 /// `libdiscord_media::fetch`, the function that enters its tracing span.
 pub fn media_fetch<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    ix.tracing("libdiscord_media::fetch")

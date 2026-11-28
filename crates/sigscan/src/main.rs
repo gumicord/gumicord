@@ -734,6 +734,10 @@ fn check(
                "va scaler",
                phoenix_sigs::macos::va_scaler_lookup(image).map(|skip| at(skip.at)),
             );
+            report(
+               "primary display",
+               phoenix_sigs::locate::linux_primary_display(ix).map(|found| format!("{found:x?}")),
+            );
          }
       },
       Machine::Aarch64 if macho => {
