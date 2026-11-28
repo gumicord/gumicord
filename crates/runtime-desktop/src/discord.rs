@@ -40,11 +40,13 @@ use phoenix_runtime::{
       DiscordError,
       RequestAction,
       api_path,
+      log_response_headers,
       observe_request,
       run_response_hooks,
       session_request,
       take_response,
       track_response,
+      watch_logged,
       watch_response,
    },
    fetch::{
@@ -267,7 +269,10 @@ struct BufferedResult {
    status:  u16,
    _pad:    [u8; 6],
 }
-const _: () = assert!(size_of::<BufferedResult>() == http::BUFFERED_RESULT_SIZE);
+const _: () = assert!(
+   size_of::<BufferedResult>() == http::BUFFERED_RESULT_SIZE
+      && size_of::<RawHeaderMap>() == size_of::<[u64; 12]>()
+);
 
 impl BufferedResult {
    const PENDING_TAG: u64 = u64::MAX - 1;
@@ -702,8 +707,20 @@ unsafe fn send_detour(self_ptr: *const c_void, req: *mut c_void) -> RawPinnedFut
          }
 
          if installed.poll.is_some() {
-            watched =
-               commands::watch(&method, &url).or_else(|| watch_response(&method, &url));
+            let sent = if req_ref.body.tag == 1 {
+               // SAFETY: `tag == 1` is `Body::Bytes`, the original or the one
+               // a hook just put in its place.
+               unsafe { read_bytes(&req_ref.body.bytes) }
+            } else {
+               &[]
+            };
+            watched = watch_logged(
+               &method,
+               &url,
+               &headers,
+               sent,
+               commands::watch(&method, &url).or_else(|| watch_response(&method, &url)),
+            );
          }
       }))
       .is_err()
@@ -747,6 +764,10 @@ unsafe fn buffered_poll_detour(future: *mut c_void, cx: *mut c_void) -> Buffered
             unsafe { slice::from_raw_parts(result.body.ptr, result.body.len) }.to_vec()
          };
          let orig_len = old_body.len();
+         // SAFETY: an `Ok` buffered result opens with the response's
+         // `http::HeaderMap`, the request's type and size.
+         let received = unsafe { read_headers(&*result.headers.as_ptr().cast::<RawHeaderMap>()) };
+         log_response_headers(&in_flight, &received);
          let (new_status, new_body) =
             run_response_hooks(in_flight, i32::from(result.status), old_body);
          if let Ok(status) = u16::try_from(new_status) {

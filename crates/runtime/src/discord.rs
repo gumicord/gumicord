@@ -191,6 +191,8 @@ pub struct InFlight {
    /// The platform's own change to the body, made before the hooks run.
    rewrite: Option<fn(Vec<u8>) -> Vec<u8>>,
    at:      Instant,
+   /// Its id in the debug shell's network log.
+   logged:  Option<u64>,
 }
 
 /// By the platform's id for the request.
@@ -263,6 +265,7 @@ pub fn watch_response(method: &str, url: &str) -> Option<InFlight> {
          hooks,
          rewrite: None,
          at: Instant::now(),
+         logged: None,
       }
    })
 }
@@ -277,12 +280,53 @@ pub fn watch_rewritten(
 ) -> Option<InFlight> {
    let path = api_path(url)?;
    Some(InFlight {
-      method: method.to_owned(),
-      path: path.to_owned(),
-      hooks: matching_response_hooks(method, path),
+      method:  method.to_owned(),
+      path:    path.to_owned(),
+      hooks:   matching_response_hooks(method, path),
       rewrite: Some(rewrite),
-      at: Instant::now(),
+      at:      Instant::now(),
+      logged:  None,
    })
+}
+
+/// Logs one of Discord's own requests in the debug shell's network log.
+///
+/// While the shell is on, logs the headers and body it goes out with (the
+/// credential headers masked) and ties it to `watched`, or a watch with no
+/// hooks, so its response is logged too.
+#[must_use]
+pub fn watch_logged(
+   method: &str,
+   url: &str,
+   headers: &[(String, String)],
+   body: &[u8],
+   watched: Option<InFlight>,
+) -> Option<InFlight> {
+   let Some(path) = api_path(url) else {
+      return watched;
+   };
+   let Some(id) = crate::traffic::start(method, path, headers, body) else {
+      return watched;
+   };
+   let mut in_flight = watched.unwrap_or_else(|| {
+      InFlight {
+         method:  method.to_owned(),
+         path:    path.to_owned(),
+         hooks:   Vec::new(),
+         rewrite: None,
+         at:      Instant::now(),
+         logged:  None,
+      }
+   });
+   in_flight.logged = Some(id);
+   Some(in_flight)
+}
+
+/// Logs the response headers of a request [`watch_logged`] logged.
+pub fn log_response_headers(in_flight: &InFlight, headers: &[(String, String)]) {
+   if let Some(id) = in_flight.logged {
+      crate::traffic::response_headers(id, headers);
+   }
 }
 
 /// Holds `in_flight` until [`take_response`] asks for request `id`.
@@ -315,6 +359,9 @@ pub fn take_response(id: u64) -> Option<InFlight> {
 /// body to deliver, the originals when they take longer than 4 seconds. Blocks.
 #[must_use]
 pub fn run_response_hooks(in_flight: InFlight, status: i32, body: Vec<u8>) -> (i32, Vec<u8>) {
+   if let Some(id) = in_flight.logged {
+      crate::traffic::finish(id, status, &body, in_flight.at.elapsed());
+   }
    let body = match in_flight.rewrite {
       Some(rewrite) => rewrite(body),
       None => body,

@@ -44,6 +44,7 @@ pub mod permissions;
 mod platform;
 pub mod remote;
 pub mod store;
+pub mod traffic;
 pub mod update;
 
 pub use platform::{
