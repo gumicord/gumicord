@@ -922,14 +922,13 @@ impl Builder {
       d
    }
 
-   /// A dropdown menu that overlays below its trigger: absolutely positioned,
-   /// opaque, rounded, capped in height and scrollable, out of the flow so it
-   /// does not grow the card.
-   fn popup_menu(&self, top: f32, left: f32, width: f32, max_height: f32) -> RawDiv {
+   /// A dropdown menu below its trigger: opaque, rounded, capped in height and
+   /// scrollable. In the flow (not absolute), so it always appears at the
+   /// trigger and tracks scroll; the card grows while it is open.
+   fn popup_menu(&self, max_height: f32) -> RawDiv {
       const SCROLL: u8 = 3;
       let mut d = self.v_stack(4.0);
       self.style_div(&mut d, |s| {
-         s.position_absolute(top, left, width);
          s.solid_background([0.58, 0.06, 0.18, 1.0]);
          s.lengths(&s.at.border_widths, gpui_px(1.0));
          s.lengths(&s.at.corner_radii, gpui_px(6.0));
@@ -2642,7 +2641,6 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    root = b.push_div(root, start_card);
 
    // Card: Appearance (font changer): a system-font dropdown.
-   let mut font_menu: Option<RawDiv> = None;
    if crate::gpui_font::is_supported() {
       let show_fonts = UI_STATE
          .lock()
@@ -2672,10 +2670,9 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
             Action::ToggleSystemFonts,
          ),
       );
-      font_card = b.push_div(font_card, group);
       if show_fonts {
          let families = crate::gpui_font::families();
-         let mut menu = b.popup_menu(382.0, 991.0, 300.0, 220.0);
+         let mut menu = b.popup_menu(220.0);
          for family in &families {
             menu = b.push_button(
                menu,
@@ -2686,8 +2683,9 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
                Action::UseSystemFont(family.clone()),
             );
          }
-         font_menu = Some(menu);
+         group = b.push_div(group, menu);
       }
+      font_card = b.push_div(font_card, group);
       font_card = b.push_div(font_card, b.divider());
       font_card = b.push_div(
          font_card,
@@ -2720,13 +2718,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
          upd_act,
       ),
    );
-   let root = b.push_div(root, upd_card);
-   // The open font menu is drawn last so it sits above every card.
-   if let Some(menu) = font_menu {
-      b.push_div(root, menu)
-   } else {
-      root
-   }
+   b.push_div(root, upd_card)
 }
 
 fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
