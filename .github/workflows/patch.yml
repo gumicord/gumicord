@@ -120,10 +120,15 @@ jobs:
       - run: node web/tools/bundle-plugins.ts
         env:
           ESBUILD: node_modules/.bin/esbuild
+      - name: Stage plugin bundles
+        run: |
+          mkdir -p patch
+          cp web/plugins/index.json patch/index.json
+          node -e "const fs=require('fs');const p='web/plugins';for(const {name} of JSON.parse(fs.readFileSync(p+'/index.json','utf8')))fs.copyFileSync(p+'/'+name+'.js','patch/'+name+'.js')"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: patch-plugins
-          path: web/plugins/
+          path: patch/
           if-no-files-found: error
 
   release:
@@ -160,7 +165,7 @@ jobs:
                   loaders[name] = crc(p)
               elif name in ("gumicord-linux.sh", "gumicord-macos.sh", "gumicord-windows-x86_64.exe"):
                   launchers[name] = crc(p)
-              elif name.endswith(".js") and "/plugins/" in p.replace(os.sep, "/"):
+              elif name.endswith(".js"):
                   plugins[os.path.splitext(name)[0]] = crc(p)
           os.makedirs("release", exist_ok=True)
           for p in files:
