@@ -77,7 +77,7 @@ pub fn clickable(ix: &Index<'_>) -> Found<Clickable> {
          toolbar.button_size
       ));
    }
-   let (inner, inner_size) = inner_copy(ix.isa, &ix.func(new)?)
+   let (inner, inner_size) = inner_copy(ix, &ix.func(new)?)
       .ok_or_else(|| format!("Clickable::new {new:#x} copies no inner Div"))?;
    let into_any = ix
       .literal(TYPE_NAME)
@@ -98,7 +98,7 @@ pub fn clickable(ix: &Index<'_>) -> Found<Clickable> {
 /// `(new, field)`: a copy as long as a byte field's offset, the field stored
 /// right after, and the call building the value before them.
 fn placement(isa: Isa, func: &Func<'_>) -> Option<(usize, usize)> {
-   let (_, length) = copy_regs(isa)?;
+   let (destination, length) = copy_regs(isa)?;
    let steps = func.steps();
    steps.iter().enumerate().find_map(|(at, step)| {
       let Op::Imm { reg, value } = step.op else {
@@ -108,10 +108,29 @@ fn placement(isa: Isa, func: &Func<'_>) -> Option<(usize, usize)> {
          return None;
       }
       let field = isize::try_from(value).ok().filter(|&field| field > 0x100)?;
-      let stored = steps[at + 1..]
-         .iter()
-         .take(8)
-         .any(|step| matches!(step.op, Op::Store { offset, size: 1, .. } if offset == field));
+      // arm64 copies to a value in the frame (`add x0, sp, #n`), so the byte
+      // goes to `sp + n + field`.
+      let (base, start) = match isa {
+         Isa::Aarch64 => {
+            steps[..at].iter().rev().take(4).find_map(|step| {
+               match step.op {
+                  Op::Offset { reg, base, offset } if reg == destination => {
+                     Some((Some(base), offset))
+                  },
+                  _ => None,
+               }
+            })?
+         },
+         _ => (None, 0),
+      };
+      let byte = start.checked_add(field)?;
+      let stored = steps[at + 1..].iter().take(8).any(|step| {
+         matches!(
+            step.op,
+            Op::Store { base: b, offset, size: 1, .. }
+               if offset == byte && base.is_none_or(|base| base == b)
+         )
+      });
       if !stored {
          return None;
       }
@@ -126,9 +145,14 @@ fn placement(isa: Isa, func: &Func<'_>) -> Option<(usize, usize)> {
 }
 
 /// `(offset, bytes)` of the block `new` copies into its return slot.
-fn inner_copy(isa: Isa, new: &Func<'_>) -> Option<(usize, usize)> {
-   let (destination, length) = copy_regs(isa)?;
-   let steps = new.steps();
+fn inner_copy(ix: &Index<'_>, new: &Func<'_>) -> Option<(usize, usize)> {
+   let (destination, length) = copy_regs(ix.isa)?;
+   // arm64 ELF builds make the copy in an outlined stub.
+   let steps = if ix.image.function_starts.is_none() {
+      new.flat_steps()
+   } else {
+      new.steps()
+   };
    steps.iter().enumerate().find_map(|(at, step)| {
       let Op::Offset { reg, offset, .. } = step.op else {
          return None;
