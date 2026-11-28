@@ -2,7 +2,7 @@
 // written from plugins/<name>/manifest.ts) and lists them in web/plugins/index.json for the site.
 // usage: node web/tools/bundle-plugins.ts   (esbuild on PATH, or ESBUILD=path/to/esbuild)
 //        node web/tools/bundle-plugins.ts --out <dir> [name...]   bundles only, unlisted ones too, for dev builds
-// The bundles are not committed: CI runs this for the `site` release that sunbird-tools/site deploys.
+// The bundles are not committed: CI runs this for the `site` release that gumicord/site deploys.
 // It also writes web/version.json, what the site ships, for the runtime's update check (crates/runtime/src/update.rs):
 // the loader's baked version and the CRC-32 of each loader, desktop launcher and plugin bundle.
 // The native artifacts next to them come from `nu scripts/site.nu web`, which CI also runs:
@@ -35,7 +35,7 @@ const banner = (manifest: Phoenix.Manifest): string => {
     manifest.enabled === false && '// @enabled false',
     manifest.warning && `// @warning ${manifest.warning}`,
     manifest.unlisted && '// @unlisted',
-    manifest.minSunbird && `// @min-sunbird ${manifest.minSunbird}`,
+    manifest.minGumiCord && `// @min-gumicord ${manifest.minGumiCord}`,
     permissions.length > 0 && `// @permissions ${permissions.join(' ')}`,
   ].filter((line): line is string => typeof line === 'string').join('\n');
 };
@@ -72,7 +72,7 @@ if (existsSync(so)) {
   );
   // The desktop launchers compare these with their own copy and replace themselves before starting Discord.
   const launcher_crcs = Object.fromEntries(
-    ['sunbird-linux.sh', 'sunbird-macos.sh', 'sunbird-windows-x86_64.exe']
+    ['gumicord-linux.sh', 'gumicord-macos.sh', 'gumicord-windows-x86_64.exe']
       .filter((name) => existsSync(`${out}${name}`))
       .map((name) => [name, crc32(readFileSync(`${out}${name}`))]),
   );

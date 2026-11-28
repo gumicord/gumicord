@@ -68,11 +68,11 @@ jobs:
           path: desktop
       - run: |
           mv desktop/desktop-Windows/phoenix.dll web/plugins/phoenix-windows-x86_64.dll
-          mv desktop/desktop-Windows/phoenix-inject.exe web/plugins/sunbird-windows-x86_64.exe
+          mv desktop/desktop-Windows/phoenix-inject.exe web/plugins/gumicord-windows-x86_64.exe
           mv desktop/desktop-Linux/libphoenix.so web/plugins/libphoenix-linux-x86_64.so
           mv desktop/desktop-macOS/libphoenix.dylib web/plugins/libphoenix-macos-arm64.dylib
-          cp scripts/sunbird-linux.sh web/plugins/sunbird-linux.sh
-          cp scripts/sunbird-macos.sh web/plugins/sunbird-macos.sh
+          cp scripts/gumicord-linux.sh web/plugins/gumicord-linux.sh
+          cp scripts/gumicord-macos.sh web/plugins/gumicord-macos.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
