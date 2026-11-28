@@ -28,6 +28,11 @@ is live, needs no restart, and resets cleanly.
 - `FONT-6` The font changer is a thin plugin over a native `phoenix.fonts` API.
   The API is always present; the plugin supplies the search-and-pick UI.
 - `FONT-7` Font names and settings stay local. Nothing is uploaded or logged.
+- `FONT-8` (GumiCord divergence, Draft) Install a font file: accept any `.ttf`,
+  `.otf`, or `.ttc` the user picks, validate it, copy it under `home/fonts`, and
+  register it with DirectWrite so it applies after a restart. This is the lead
+  signature feature (`PROD-10`, roadmap M8) and is not in upstream Sunbird, which
+  only substitutes installed families.
 
 ## Non-goals
 

@@ -19,6 +19,9 @@ Requirement prefix: none (milestones reference requirement IDs)
 | macOS and Linux desktop | Implemented | Blocked: no macOS or Linux host for verification. |
 | Updates | Disabled | `SITE` is empty; every check fails closed. |
 | Own site | Not started | The site lives in a separate repository. |
+| Differentiation: distribution | In progress | Site repo exists; catalog, docs, and cadence pending (`PROD-9`, M7). |
+| Differentiation: signature feature | Draft | Font file installer planned (`PROD-10`, M8). |
+| Differentiation: platform lead | Planned | macOS first (`PROD-11`, M9). |
 
 ## M0: Fork and rebrand
 
@@ -178,6 +181,70 @@ Exit criteria:
 - No open `AC-SEC-*` failure.
 - A user can install, update, and uninstall without editing files by hand.
 
+## M7: Distribution and community (PROD-9)
+
+Status: In progress (site repo exists; catalog and cadence pending)
+
+Scope:
+
+- Own site at `assets.gumicord.dev` with loader, launcher, plugin, and theme
+  assets, plus `version.json`.
+- Curated catalog: bundled plugins and themes listed with descriptions and
+  warnings, installed from Settings.
+- Japanese-first docs and support: README, a docs page, and the Discord.
+- Polished onboarding and a release cadence GumiCord controls.
+
+Exit criteria:
+
+- A user installs from the site and updates without editing files.
+- The catalog lists every bundled plugin and theme with metadata.
+- Docs and support exist in Japanese and English.
+- `PROD-9` is demonstrated by a measurable cadence (for example, a release
+  within a week of a Phoenix build that GumiCord supports).
+
+## M8: Signature feature: font file installer (PROD-10)
+
+Status: Draft
+
+Scope:
+
+- A GumiCord-only extension to the font changer: install any `.ttf`, `.otf`, or
+  `.ttc` file, not only installed families.
+- File validation, a size cap, a content-addressed copy under `home/fonts`, and
+  a `fonts.conf` setting.
+- A native settings section or an extended `phoenix.fonts` that can register a
+  file, kept distinct from upstream's installed-family substitution.
+- DirectWrite custom collection registration on Windows first.
+
+Exit criteria:
+
+- A user installs a font file and it applies after a restart.
+- The installed-family substitution from upstream still works.
+- `AC-FONT-*` extended with file-install criteria pass on Windows.
+- The feature is documented as a GumiCord divergence from upstream.
+
+This is the lead differentiator. The earlier `font_id`/`add_fonts` design in
+git history is the starting point; see `design/font-changer-windows.md` for why
+the runtime substitution exists and how the file installer would sit beside it.
+
+## M9: Platform leadership: macOS (PROD-11)
+
+Status: Planned
+
+Scope:
+
+- Be the best-supported GumiCord platform on macOS (Apple silicon): installer,
+  tray, panels, font and theme support, and a documented debug loop.
+- A macOS font adapter (CoreText) and theme coverage.
+- CI coverage for the macOS loader and `sigscan check` on macOS.
+
+Exit criteria:
+
+- A macOS user installs, customizes, and updates without editing files.
+- `AC-FONT-*` and `AC-THEME-*` pass on macOS, or the spec marks them
+  `Unsupported` with a reason.
+- macOS is the reference platform for "the best GumiCord experience".
+
 ## Sequencing rules
 
 - A feature that changes a shared crate runs the host tests and clippy on every
@@ -192,10 +259,13 @@ Exit criteria:
 
 ## Open questions
 
-- Which platform gets hardware verification next after Windows?
-- Should the font changer ship before or after the plugin and theme
-  verification?
+- Which platform leads after Windows: macOS (recommended) or Linux? The choice
+  sets `PROD-11` and M9.
+- Which signature feature ships first: the font file installer (recommended),
+  a deeper theme engine, or a richer plugin API?
 - Is a site milestone required for a public alpha, or can users install from
   source and the launcher?
 - What is the support policy for Phoenix builds that GumiCord has not caught up
   with?
+- At what point does tracking upstream cost more than it returns, and does the
+  fork contribute back instead (see `0001` Differentiation)?

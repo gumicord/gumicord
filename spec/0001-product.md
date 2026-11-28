@@ -46,6 +46,38 @@ typed API.
   persist, or transmit them.
 - `PROD-8` Remain a compliant EUPL-1.2 derivative of Sunbird, with notices and
   source published.
+- `PROD-9` Differentiate on distribution and community: ship GumiCord's own
+  site, a curated plugin and theme catalog, localized (Japanese-first) docs and
+  support, and a faster release cadence than upstream. The moat is brand and
+  network effects, not code parity.
+- `PROD-10` Ship at least one signature capability that upstream Sunbird will
+  structurally not merge, so GumiCord is visibly more than a rebrand. Lead
+  feature: a font file installer (any `.ttf`/`.otf`/`.ttc`, not only installed
+  families). Candidates: a deeper theme engine and a richer plugin API.
+- `PROD-11` Be the best-supported client mod on at least one platform upstream
+  deprioritizes. Lead candidate: macOS (Apple silicon); secondary: Linux.
+
+## Differentiation
+
+Upstream Sunbird is implementing the same feature set (plugins, themes, and now
+the font changer), so code parity is not a moat. GumiCord differentiates on
+three axes, in priority order:
+
+1. **Distribution and community (`PROD-9`).** Own site, curated catalog,
+   Japanese-first docs and support, polished onboarding, and a release cadence
+   GumiCord controls. This is the primary moat because it compounds: users and
+   plugin authors gather where the experience and support are best.
+2. **Signature features (`PROD-10`).** One or two capabilities upstream will not
+   take, so the product stands on its own. The font file installer is the lead
+   because upstream deliberately chose installed-font substitution only; GumiCord
+   can offer both.
+3. **Platform leadership (`PROD-11`).** Own a platform end to end (macOS first)
+   so "the best GumiCord experience" is concrete, not abstract.
+
+The honest risk: a thin downstream fork that only tracks upstream is a
+maintenance liability with no benefit. If GumiCord cannot sustain a signature
+feature and a platform lead, the fallback is to contribute upstream rather than
+carry a parallel fork. This decision is revisited at each roadmap milestone.
 
 ## Non-goals
 
@@ -58,6 +90,8 @@ typed API.
 - Bypassing Discord's access gate or paid features for their own sake. The gate
   handling exists only to let a legitimate Phoenix install start.
 - Mobile font changing in the first font-changer milestone. See `0005`.
+- A pure downstream rebrand with no divergence. If GumiCord cannot ship
+  `PROD-9` through `PROD-11`, reconsider the fork (see Differentiation).
 
 ## Product principles
 
