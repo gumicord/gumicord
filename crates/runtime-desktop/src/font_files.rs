@@ -132,12 +132,18 @@ pub fn clear() -> Result<(), String> {
 pub fn apply() -> Option<String> {
    let config = load();
    if !config.enabled || !contained(&config.file) || config.family.is_empty() {
+      trace("apply: no file font configured");
       return None;
    }
-   if let Some(path) = home().map(|home| home.join(&config.file))
-      && let Ok(bytes) = fs::read(&path)
-   {
-      stage(bytes);
+   match home().map(|home| home.join(&config.file)) {
+      Some(path) => match fs::read(&path) {
+         Ok(bytes) => {
+            trace(&format!("apply: staged {} bytes for {}", bytes.len(), config.family));
+            stage(bytes);
+         },
+         Err(err) => trace(&format!("apply: read {}: {err}", path.display())),
+      },
+      None => trace("apply: no home"),
    }
    Some(config.family)
 }

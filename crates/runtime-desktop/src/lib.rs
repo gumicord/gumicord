@@ -277,9 +277,6 @@ pub fn prepare() -> Result<(), Error> {
       feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
       feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
       feature("gpui_font", || gpui_font::install(&image));
-      if let Some(family) = font_files::apply() {
-         gpui_font::set(&family, "");
-      }
    }
    #[cfg(windows)]
    feature("gpui_theme", || gpui_theme::install(&image));
@@ -333,19 +330,26 @@ pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .take();
-   if let Some((image, registry)) = prepared {
-      return phoenix_runtime::start_hooked(&Desktop, image, registry, home, bundled);
-   }
-   let started = (|| {
-      let image = phoenix_runtime::target()?;
-      let registry = phoenix_runtime::hook(&image)?;
-      discord::install(&image);
-      gateway_send::install(&image);
+   let started = if let Some((image, registry)) = prepared {
       phoenix_runtime::start_hooked(&Desktop, image, registry, home, bundled)
-   })();
-   // Without a runtime `started` never runs, so the offer to update is made
-   // here.
-   if started.is_err() && !health::snapshot().critical_failures().is_empty() {
+   } else {
+      (|| {
+         let image = phoenix_runtime::target()?;
+         let registry = phoenix_runtime::hook(&image)?;
+         discord::install(&image);
+         gateway_send::install(&image);
+         phoenix_runtime::start_hooked(&Desktop, image, registry, home, bundled)
+      })()
+   };
+   // The runtime state (and so GumiCord's home) exists only now, so the font
+   // file is staged here, not in `prepare`. The next text layout registers it.
+   if started.is_ok() {
+      if let Some(family) = font_files::apply() {
+         gpui_font::set(&family, "");
+      }
+   } else if !health::snapshot().critical_failures().is_empty() {
+      // Without a runtime `started` never runs, so the offer to update is made
+      // here.
       recovery::start();
    }
    started
