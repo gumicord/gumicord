@@ -158,6 +158,14 @@ trait DesktopHost {
       None
    }
 
+   /// The cursor's screen position, for the temporary position-capture hotkey.
+   fn cursor_pos() -> Option<(i32, i32)> {
+      None
+   }
+
+   /// Starts the temporary Ctrl+Alt+C hotkey that copies the cursor position.
+   fn spawn_cursor_copy_hotkey() {}
+
    fn notify(_title: &str, _body: &str) {}
 
    /// Starts the tray and hotkeys after [`config`] is set.
@@ -272,6 +280,18 @@ pub fn pick_font_file() -> Option<(String, PathBuf)> {
    let path = Os::pick_font_path()?;
    let name = path.file_name()?.to_string_lossy().into_owned();
    Some((name, path))
+}
+
+/// The cursor's screen position, for the temporary position-capture hotkey.
+#[must_use]
+pub fn cursor_pos() -> Option<(i32, i32)> {
+   Os::cursor_pos()
+}
+
+/// Starts the temporary Ctrl+Alt+C hotkey that copies the cursor position to
+/// the clipboard (development only, for placing the font dropdown).
+pub fn spawn_cursor_copy_hotkey() {
+   Os::spawn_cursor_copy_hotkey()
 }
 
 /// Opens `url` in the system's default browser / handler.

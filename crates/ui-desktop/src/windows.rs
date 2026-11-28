@@ -740,6 +740,53 @@ fn pick_font_path() -> Option<PathBuf> {
    )
 }
 
+/// The cursor's screen position.
+fn cursor_pos() -> Option<(i32, i32)> {
+   let mut point = Point { x: 0, y: 0 };
+   // SAFETY: `point` is a valid `POINT` outliving the call.
+   if unsafe { GetCursorPos(&raw mut point) } != 0 {
+      Some((point.x, point.y))
+   } else {
+      None
+   }
+}
+
+/// Temporary dev tool: Ctrl+Alt+C copies the cursor's screen position to the
+/// clipboard, for placing the font dropdown.
+#[cfg(windows)]
+fn spawn_cursor_copy_hotkey() {
+   #[link(name = "user32")]
+   unsafe extern "system" {
+      fn GetAsyncKeyState(vkey: i32) -> i16;
+   }
+   const VK_CONTROL: i32 = 0x11;
+   const VK_MENU: i32 = 0x12;
+   const VK_C: i32 = 0x43;
+   fn pressed(key: i32) -> bool {
+      (unsafe { GetAsyncKeyState(key) }) as u16 & 0x8000 != 0
+   }
+   let _ = std::thread::Builder::new()
+      .name("gumicord-coord".to_owned())
+      .spawn(|| {
+         while pressed(VK_C) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+         }
+         loop {
+            if pressed(VK_CONTROL) && pressed(VK_MENU) && pressed(VK_C) {
+               if let Some((x, y)) = cursor_pos() {
+                  let text = format!("{x},{y}");
+                  let _ = crate::copy(&text);
+                  crate::toast(&format!("Cursor: {text}"));
+               }
+               while pressed(VK_C) {
+                  std::thread::sleep(std::time::Duration::from_millis(50));
+               }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+         }
+      });
+}
+
 /// A native open-file dialog with `filter`, `title`, and `def_ext`.
 fn pick_path(filter: &str, title: &str, def_ext: &str) -> Option<PathBuf> {
    let mut file_buf = vec![0u16; 32_768];
@@ -964,6 +1011,14 @@ impl DesktopHost for Host {
 
    fn pick_font_path() -> Option<PathBuf> {
       pick_font_path()
+   }
+
+   fn cursor_pos() -> Option<(i32, i32)> {
+      cursor_pos()
+   }
+
+   fn spawn_cursor_copy_hotkey() {
+      spawn_cursor_copy_hotkey()
    }
 
    fn notify(title: &str, body: &str) {
