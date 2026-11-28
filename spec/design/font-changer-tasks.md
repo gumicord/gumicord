@@ -59,6 +59,26 @@ other platforms.
 - [ ] **FONT-T3.4** Log check.
   Done when: no font name, file content, or account data appears in the logs.
 
+## Phase 3b: Font file installer (M8, GumiCord divergence)
+
+- [x] **FONT-T3b.1** `font_files.rs` config (`fonts.conf`) with atomic write.
+  Done when: parse/render round-trips and skips junk; tests pass.
+- [x] **FONT-T3b.2** sfnt validation and family extraction (TrueType, OpenType,
+  TTC, name ID 1, Windows Unicode and Mac Roman).
+  Done when: valid fonts parse and truncated/hostile input errors without panic.
+- [x] **FONT-T3b.3** Content-addressed copy under `home/fonts` and path
+  containment.
+  Done when: `install` copies under a stable name and `contained` rejects
+  absolute and `..` paths.
+- [ ] **FONT-T3b.4** Native font file picker (`pick_font_file`).
+  Done when: Windows, macOS, and Linux return a path and cancel returns `None`.
+- [ ] **FONT-T3b.5** Appearance card: choose, reset, status, restart.
+  Done when: a UI dump finds the controls and the choice persists.
+- [ ] **FONT-T3b.6** DirectWrite registration of the chosen file (`add_fonts`)
+  so the family resolves, kept distinct from the installed-family substitution.
+  Done when: the installed file's family is selectable and applies after a
+  restart, with the ABI confirmed on device.
+
 ## Phase 4: Other platforms (future)
 
 - [ ] **FONT-T4.1** macOS adapter.

@@ -21,6 +21,7 @@ mod discord_version;
 mod double_click;
 mod emoji;
 mod fetch;
+mod font_files;
 mod gateway_send;
 mod gpui;
 mod gpui_font;
