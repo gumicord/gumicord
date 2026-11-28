@@ -249,8 +249,6 @@ mod hook {
 
    /// `resolve_font(self, font)`: rewrites `font.family`, its first field.
    extern "C" fn on_resolve_font(_: usize, regs: &Regs) {
-      // Register a staged font file with DirectWrite once, before substitution.
-      crate::font_files::on_resolve_font(usize::try_from(regs.args()[0]).unwrap_or(0));
       let fonts = *FONTS.read().unwrap_or_else(PoisonError::into_inner);
       if fonts == ("", "") {
          return;

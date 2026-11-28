@@ -2201,6 +2201,48 @@ pub fn resolve_font(image: &Image<'_>) -> Found<usize> {
    )
 }
 
+/// The DirectWrite `font_id` and `add_fonts` functions.
+///
+/// `font_id` is located from the `"Failed to select font"` string; `add_fonts`
+/// is vtable slot 0 of the same vtable, whose slot 3 is `font_id`. The runtime
+/// hooks `font_id` to capture `&DirectWriteTextSystem` from its `rdx` argument,
+/// then calls `add_fonts` on it, so no `TextSystem` field offset is needed.
+pub fn direct_write_fonts(image: &Image<'_>) -> Found<(usize, usize)> {
+   let mut funcs = image
+      .find_bytes(b"Failed to select font")
+      .into_iter()
+      .flat_map(|text| [text - 1, text])
+      .flat_map(|at| lea_refs(image, at))
+      .filter_map(|lea| Some(image.function_bounds(lea)?.0))
+      .collect::<Vec<_>>();
+   funcs.sort_unstable();
+   funcs.dedup();
+   let font_id = one("font_id", &funcs)?;
+   let executable = |addr: usize| {
+      image
+         .segments
+         .iter()
+         .any(|segment| segment.executable && segment.contains(addr))
+   };
+   let mut adds = Vec::new();
+   for slot in image.pointers_to(font_id) {
+      // A pointer to `font_id` in `.rdata` is vtable slot 3.
+      let Some(vtable) = slot.checked_sub(3 * 8) else {
+         continue;
+      };
+      let Some(add_fonts) = image.read_usize(vtable) else {
+         continue;
+      };
+      if executable(add_fonts) {
+         adds.push(add_fonts);
+      }
+   }
+   adds.sort_unstable();
+   adds.dedup();
+   let add_fonts = one("add_fonts", &adds)?;
+   Ok((font_id, add_fonts))
+}
+
 /// Discord's asset loader, `(sret, path ptr, path len) -> Option<Vec<u8>>`.
 ///
 /// It ends at the bundle holding [`BUNDLED_SVG`]. The bundle sorts records

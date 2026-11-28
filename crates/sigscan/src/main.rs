@@ -464,6 +464,12 @@ fn check(
          report("resolve font", desktop::resolve_font(image).map(at));
          if abi == x86::Abi::Win64 {
             report(
+               "direct write fonts",
+               desktop::direct_write_fonts(image).map(|(font_id, add_fonts)| {
+                  format!("font_id={font_id:x} add_fonts={add_fonts:x}")
+               }),
+            );
+            report(
                "ready text",
                registry
                   .as_ref()

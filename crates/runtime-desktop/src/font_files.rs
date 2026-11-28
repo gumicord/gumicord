@@ -1,14 +1,13 @@
 //! User font files for the font file installer (`FONT-8`, roadmap M8).
 //!
 //! This is GumiCord's divergence from upstream: upstream only substitutes
-//! installed families through [`crate::gpui_font`], while this module manages a
-//! font file the user picks, validates it, copies it under `home/fonts`, and
-//! records it in `fonts.conf` so the next start can register it with
-//! DirectWrite. Registration itself lives with the DirectWrite hook; this module
-//! is the host-testable file and config layer.
+//! installed families through [`crate::gpui_font`], while this module registers
+//! a font file the user picks with DirectWrite's own `add_fonts`, so the family
+//! resolves in-process without touching the system font set.
 //!
-//! `fonts.conf` uses the same `key=value` shape as `launcher.conf`, so it stays
-//! readable without a parser dependency.
+//! The `DirectWriteTextSystem` is captured from `font_id`'s `&self` (the `rdx`
+//! argument), so no `TextSystem` field offset is needed. `fonts.conf` uses the
+//! same `key=value` shape as `launcher.conf`.
 
 use std::{
    borrow::Cow,
@@ -122,123 +121,155 @@ pub fn save(config: &FontConfig) -> Result<(), String> {
 
 /// Clears the choice, leaving any copied file in place.
 pub fn clear() -> Result<(), String> {
+   *PENDING.lock().unwrap_or_else(PoisonError::into_inner) = None;
    save(&FontConfig::default())
 }
 
+/// The font bytes waiting to be registered, set by [`apply`] at startup.
+static PENDING: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+/// The captured `&DirectWriteTextSystem`, from `font_id`'s `rdx`.
+static TEXT_SYSTEM: OnceLock<usize> = OnceLock::new();
+/// `DirectWriteTextSystem::add_fonts` (vtable slot 0), from the locator.
+static ADD_FONTS: OnceLock<usize> = OnceLock::new();
+/// Whether registration ran, so it is attempted at most once per process.
+static REGISTERED: OnceLock<()> = OnceLock::new();
+
 /// The family to substitute for the main font, if a file is chosen and its path
-/// is contained. The file's bytes are staged so [`on_resolve_font`] can register
-/// them with DirectWrite on the first text layout. Until registration runs, GPUI
-/// falls back to its UI font for an unknown family, which is safe.
+/// is contained. The file's bytes are staged so the `font_id` observer can
+/// register them with DirectWrite. Until registration runs, GPUI falls back to
+/// its UI font for an unknown family, which is safe.
 pub fn apply() -> Option<String> {
    let config = load();
    if !config.enabled || !contained(&config.file) || config.family.is_empty() {
       trace("apply: no file font configured");
       return None;
    }
-   match home().map(|home| home.join(&config.file)) {
-      Some(path) => match fs::read(&path) {
-         Ok(bytes) => {
-            trace(&format!("apply: staged {} bytes for {}", bytes.len(), config.family));
-            stage(bytes);
-         },
-         Err(err) => trace(&format!("apply: read {}: {err}", path.display())),
-      },
-      None => trace("apply: no home"),
+   if let Some(path) = home().map(|home| home.join(&config.file))
+      && let Ok(bytes) = fs::read(&path)
+   {
+      trace(&format!("apply: staged {} bytes for {}", bytes.len(), config.family));
+      *PENDING.lock().unwrap_or_else(PoisonError::into_inner) = Some(bytes);
    }
    Some(config.family)
 }
 
-/// The font bytes waiting to be registered with DirectWrite, set by [`install`]
-/// and taken once by [`on_resolve_font`].
-static PENDING: Mutex<Option<Vec<u8>>> = Mutex::new(None);
-/// Whether registration ran, so it is attempted at most once per process.
-static REGISTERED: OnceLock<()> = OnceLock::new();
-/// DirectWrite `add_fonts` registration is off until its ABI is confirmed on a
-/// device. Reaching `platform_text_system` through `TextSystem` needs the real
-/// field offset (the vendored source's offset 0 is wrong for this build), and
-/// calling the wrong vtable slot crashes the client. Staging and the trace stay
-/// on so the correct offset can be found; flip this to true once it is.
-const ENABLE_ADD_FONTS: bool = false;
-
-/// Called from the `resolve_font` observer with the `&TextSystem` pointer. On
-/// the first call, if a font is pending, it registers the file with DirectWrite
-/// so the family resolves.
-///
-/// A wrong field offset or vtable slot would crash the process, so every
-/// pointer is validated against the loaded image's segments before it is used:
-/// the `Arc` data and vtable must sit in a readable segment, and the `add_fonts`
-/// and `font_id` slots must sit in an executable one. If any check fails, the
-/// font stays unregistered and GPUI falls back to its UI font. It never panics.
-pub fn on_resolve_font(text_system: usize) {
-   if REGISTERED.get().is_some() || text_system == 0 {
-      return;
-   }
-   // Cheap check first: `target()` parses every loaded module's PE headers, so
-   // only pay for it when a font is actually staged. Without this, a user with
-   // no font file would re-parse the image on every text layout, which can crash
-   // early in startup on a module that is not fully mapped yet.
-   if PENDING
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .is_none()
-   {
-      return;
-   }
-   // Attempt once per process, even if validation fails, so a bad layout does
-   // not re-run (and re-log) on every text layout.
-   let _ = REGISTERED.set(());
-   let Ok(image) = phoenix_runtime::target() else {
-      trace("target() failed");
-      return;
-   };
-   let readable = |addr: usize| image.segments.iter().any(|s| s.contains(addr));
-   let executable = |addr: usize| {
-      image
-         .segments
-         .iter()
-         .any(|s| s.executable && s.contains(addr))
-   };
-   // `platform_text_system: Arc<dyn PlatformTextSystem>` is the first field: a
-   // fat pointer of (data, vtable). `data` is the heap-allocated text system, so
-   // it is only checked for non-null; `vtable` is a static in the image's
-   // `.rdata`, and the two slots are code pointers, so those are checked against
-   // the image. A wrong field offset leaves `vtable` outside the image and fails
-   // the readable check, so it falls closed instead of calling garbage.
-   // SAFETY: `text_system` is the live `&TextSystem` the observer received.
-   let (data, vtable) = unsafe {
-      let arc = text_system as *const (*mut u8, *const usize);
-      ((*arc).0 as usize, (*arc).1 as usize)
-   };
-   trace(&format!("data={data:#x} vtable={vtable:#x}"));
-   if data == 0 || !readable(vtable) {
-      trace("vtable not in image (wrong TextSystem layout?)");
-      return;
-   }
-   // `add_fonts` is vtable slot 0; `font_id` is slot 3, a known code pointer.
-   // SAFETY: `vtable` is a validated readable array of function pointers.
-   let (add_fonts, font_id) = unsafe {
-      let slot = |index: usize| *(vtable as *const usize).add(index);
-      (slot(0), slot(3))
-   };
-   trace(&format!("add_fonts={add_fonts:#x} font_id={font_id:#x}"));
-   if !executable(add_fonts) || !executable(font_id) {
-      trace("add_fonts/font_id not executable");
-      return;
-   }
-   let Some(bytes) = PENDING.lock().unwrap_or_else(PoisonError::into_inner).take() else {
-      trace("pending taken by another thread");
-      return;
-   };
-   trace(&format!("registering {} bytes", bytes.len()));
-   if !ENABLE_ADD_FONTS {
-      trace("add_fonts disabled (ABI pending)");
-      return;
-   }
-   register(data, add_fonts, &bytes);
+/// Locates `font_id` and `add_fonts` and observes `font_id` to capture the
+/// text system. x86-64 only; elsewhere the font changer stays off.
+#[cfg(target_arch = "x86_64")]
+pub fn install_hook(image: &phoenix_hook::image::Image<'static>) {
+   hook::install(image);
 }
 
-/// Appends a diagnostic line to `home/font-register.log`, so a failed
-/// registration can be read back on a device where GumiCord's stderr is lost.
+#[cfg(not(target_arch = "x86_64"))]
+pub fn install_hook(_image: &phoenix_hook::image::Image<'static>) {}
+
+#[cfg(target_arch = "x86_64")]
+mod hook {
+   use std::sync::{
+      OnceLock,
+      PoisonError,
+   };
+
+   use phoenix_hook::{
+      image::Image,
+      x86::{
+         Observed,
+         Regs,
+         observe,
+      },
+   };
+   use phoenix_sigs::desktop;
+
+   use super::{
+      ADD_FONTS,
+      PENDING,
+      REGISTERED,
+      TEXT_SYSTEM,
+      register,
+      trace,
+   };
+
+   static HOOK: OnceLock<Observed> = OnceLock::new();
+
+   pub(super) fn install(image: &Image<'static>) {
+      let (font_id, add_fonts) = match desktop::direct_write_fonts(image) {
+         Ok(found) => found,
+         Err(err) => {
+            trace(&format!("locate failed: {err}"));
+            log::warn!("gumicord fonts: {err}, font changer disabled");
+            return;
+         },
+      };
+      let _ = ADD_FONTS.set(add_fonts);
+      match unsafe { observe(image, font_id, on_font_id, 0) } {
+         Ok(observed) => {
+            let _ = HOOK.set(observed);
+            trace(&format!("observing font_id @ {font_id:#x}"));
+         },
+         Err(err) => trace(&format!("observe failed: {err}")),
+      }
+   }
+
+   /// `font_id(sret, &self, &Font)`: `rdx` is `&DirectWriteTextSystem`.
+   extern "C" fn on_font_id(_: usize, regs: &Regs) {
+      let this = usize::try_from(regs.args()[1]).unwrap_or(0);
+      if this != 0 {
+         let _ = TEXT_SYSTEM.set(this);
+      }
+      if REGISTERED.get().is_some() {
+         return;
+      }
+      let (Some(this), Some(add_fonts)) = (
+         TEXT_SYSTEM.get().copied(),
+         ADD_FONTS.get().copied(),
+      ) else {
+         return;
+      };
+      let Some(bytes) = PENDING.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+         return;
+      };
+      let _ = REGISTERED.set(());
+      trace(&format!("registering {} bytes with this={this:#x}", bytes.len()));
+      register(this, add_fonts, &bytes);
+   }
+}
+
+/// `DirectWriteTextSystem`'s `add_fonts`: `fn(&self, Vec<Cow>) -> Result<()>`,
+/// passed as `this` and a pointer to the `Vec`, returning a pointer-sized
+/// `Result` (null is `Ok`).
+type AddFonts =
+   unsafe extern "Rust" fn(data: *mut u8, fonts: *const Vec<Cow<'static, [u8]>>) -> *mut u8;
+
+/// Calls `add_fonts(this, Vec<Cow::Borrowed(bytes)>)`. The `Vec` is forgotten
+/// after the call to avoid a double free through the by-value ABI.
+fn register(this: usize, add_fonts: usize, bytes: &[u8]) {
+   // SAFETY: the font bytes must outlive the call, so they are leaked.
+   let leaked: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
+   let fonts: Vec<Cow<'static, [u8]>> = vec![Cow::Borrowed(leaked)];
+   // SAFETY: `add_fonts` is a validated executable image pointer with the
+   // layout above.
+   let add: AddFonts = unsafe { std::mem::transmute(add_fonts) };
+   let result = std::panic::catch_unwind(|| unsafe {
+      add(this as *mut u8, std::ptr::addr_of!(fonts))
+   });
+   match result {
+      Ok(ptr) if ptr.is_null() => {
+         trace("add_fonts ok");
+         log::info!("gumicord fonts: registered a font with DirectWrite");
+      },
+      Ok(_) => {
+         trace("add_fonts returned an error");
+         log::warn!("gumicord fonts: DirectWrite add_fonts returned an error");
+      },
+      Err(_) => {
+         trace("add_fonts panicked");
+         log::warn!("gumicord fonts: DirectWrite add_fonts panicked");
+      },
+   }
+   std::mem::forget(fonts);
+}
+
+/// Appends a diagnostic line to `home/font-register.log`.
 fn trace(message: &str) {
    use std::io::Write as _;
    let Some(path) = home().map(|home| home.join("font-register.log")) else {
@@ -258,48 +289,6 @@ fn trace(message: &str) {
       .append(true)
       .open(&path)
       .and_then(|mut file| file.write_all(line.as_bytes()));
-}
-
-/// `DirectWriteTextSystem`'s `add_fonts` slot: `fn(&self, Vec<Cow>) ->
-/// Result<()>`, passed as `data` and a pointer to the `Vec`, returning a
-/// pointer-sized `Result`.
-type AddFonts = unsafe extern "C" fn(data: *mut u8, fonts: *const Vec<Cow<'static, [u8]>>) -> *mut u8;
-
-/// Calls `add_fonts(data, Vec<Cow::Borrowed(bytes)>)`, the `PlatformTextSystem`
-/// method, and logs the result. The `Vec` is leaked to avoid a double free if
-/// the callee takes ownership through the by-value ABI.
-fn register(data: usize, add_fonts: usize, bytes: &[u8]) {
-   // SAFETY: the font bytes must outlive the call, so they are leaked. The
-   // process holds at most one registered font.
-   let leaked: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
-   let fonts: Vec<Cow<'static, [u8]>> = vec![Cow::Borrowed(leaked)];
-   // SAFETY: `add_fonts` is validated as an executable image pointer with the
-   // layout above.
-   let add: AddFonts = unsafe { std::mem::transmute(add_fonts) };
-   let result = std::panic::catch_unwind(|| unsafe {
-      add(data as *mut u8, std::ptr::addr_of!(fonts))
-   });
-   match result {
-      Ok(ptr) if ptr.is_null() => {
-         trace("add_fonts ok");
-         log::info!("gumicord fonts: registered a font with DirectWrite");
-      },
-      Ok(_) => {
-         trace("add_fonts returned an error");
-         log::warn!("gumicord fonts: DirectWrite add_fonts returned an error");
-      },
-      Err(_) => {
-         trace("add_fonts panicked");
-         log::warn!("gumicord fonts: DirectWrite add_fonts panicked");
-      },
-   }
-   // The callee owns the by-value `Vec`; forgetting ours avoids a double free.
-   std::mem::forget(fonts);
-}
-
-/// Stores `bytes` for [`on_resolve_font`] to register.
-fn stage(bytes: Vec<u8>) {
-   *PENDING.lock().unwrap_or_else(PoisonError::into_inner) = Some(bytes);
 }
 
 /// Whether `name` has an accepted font extension.
