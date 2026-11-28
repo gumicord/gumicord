@@ -2675,7 +2675,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
       font_card = b.push_div(font_card, group);
       if show_fonts {
          let families = crate::gpui_font::families();
-         let mut menu = b.popup_menu(540.0, 8.0, 300.0, 220.0);
+         let mut menu = b.popup_menu(382.0, 991.0, 300.0, 220.0);
          for family in &families {
             menu = b.push_button(
                menu,

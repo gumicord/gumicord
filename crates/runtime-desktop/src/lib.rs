@@ -219,10 +219,6 @@ pub fn prepare() -> Result<(), Error> {
    };
 
    phoenix_runtime::set_platform(&Desktop);
-   // Temporary dev tool: Ctrl+Alt+C copies the cursor position (for placing the
-   // font dropdown). Remove once the position is set.
-   #[cfg(windows)]
-   phoenix_ui_desktop::spawn_cursor_copy_hotkey();
    let image = phoenix_runtime::target()?;
    let ix = Index::new(&image, Isa::HOST);
    critical("access_gate", open_access_gate(&image, &ix));
