@@ -306,6 +306,7 @@ struct UiState {
    expanded_plugins: HashSet<String>,
    open_select:      Option<(String, String)>,
    open_groups:      HashSet<CatalogGroup>,
+   show_fonts:       bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -324,6 +325,7 @@ impl Default for UiState {
          expanded_plugins: HashSet::new(),
          open_select:      None,
          open_groups:      HashSet::from([CatalogGroup::Desktop]),
+         show_fonts:       false,
       }
    }
 }
@@ -372,6 +374,7 @@ enum Action {
    ChooseFontFile,
    ResetFontFile,
    ToggleSystemFonts,
+   UseSystemFont(String),
 }
 
 static ACTIONS: LazyLock<Mutex<Vec<Action>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -559,33 +562,18 @@ unsafe extern "C" fn button_callback(
             crate::modal::force_redraw();
          },
          Action::ToggleSystemFonts => {
-            std::thread::spawn(|| {
-               let families = crate::font_files::system_families();
-               if families.is_empty() {
-                  phoenix_ui_desktop::toast("No installed fonts found.");
-                  return;
-               }
-               let options = families
-                  .iter()
-                  .map(|family| crate::modal::ChoiceOption {
-                     label:  family.clone(),
-                     danger: false,
-                  })
-                  .collect::<Vec<_>>();
-               let choice = crate::modal::open_choice(
-                  "Choose a Font".to_owned(),
-                  None,
-                  options,
-               );
-               if let Some(index) = choice.wait(std::time::Duration::from_secs(600))
-                  && let Some(family) = families.get(usize::try_from(index).unwrap_or(usize::MAX))
-               {
-                  crate::font_files::use_system(family);
-                  crate::gpui_font::set(family, "");
-                  phoenix_ui_desktop::toast(&format!("Font: {family}"));
-                  crate::modal::force_redraw();
-               }
-            });
+            let mut ui = UI_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+            ui.show_fonts = !ui.show_fonts;
+         },
+         Action::UseSystemFont(family) => {
+            crate::font_files::use_system(&family);
+            crate::gpui_font::set(&family, "");
+            UI_STATE
+               .lock()
+               .unwrap_or_else(PoisonError::into_inner)
+               .show_fonts = false;
+            phoenix_ui_desktop::toast(&format!("Font: {family}"));
+            crate::modal::force_redraw();
          },
          Action::PressButton { plugin, key } => phoenix_runtime::press(&plugin, &key),
          Action::InstallCatalog(name) => {
@@ -820,6 +808,16 @@ impl Style {
          self.put(field + 0x18, [0u64; 6]);
       }
    }
+
+   /// `Position::Absolute` with an inset and width, so the element overlays
+   /// instead of taking part in the flow (a dropdown that does not grow the
+   // page). `top`/`left` are from the containing block, `width` its width.
+   pub fn position_absolute(&self, top: f32, left: f32, width: f32) {
+      self.set(self.at.position, 1);
+      self.length(self.at.inset[0], gpui_px(top));
+      self.length(self.at.inset[3], gpui_px(left));
+      self.length(self.at.size[0], gpui_px(width));
+   }
 }
 
 // ---------------------------------------------------------------------------
@@ -898,6 +896,21 @@ impl Builder {
          s.lengths(&s.at.corner_radii, gpui_px(radius_px));
          s.lengths(&s.at.padding, gpui_px(pad_px));
          s.hsla(s.at.border_color, [0.62, 0.05, 0.55, border_alpha]);
+      });
+      d
+   }
+
+   /// A dropdown menu that overlays below its trigger: absolutely positioned,
+   /// opaque, rounded, and out of the flow so it does not grow the card.
+   fn popup_menu(&self, top: f32, left: f32, width: f32) -> RawDiv {
+      let mut d = self.v_stack(4.0);
+      self.style_div(&mut d, |s| {
+         s.position_absolute(top, left, width);
+         s.solid_background([0.58, 0.06, 0.16, 1.0]);
+         s.lengths(&s.at.border_widths, gpui_px(1.0));
+         s.lengths(&s.at.corner_radii, gpui_px(6.0));
+         s.lengths(&s.at.padding, gpui_px(6.0));
+         s.hsla(s.at.border_color, [0.62, 0.05, 0.55, 0.30]);
       });
       d
    }
@@ -2442,18 +2455,60 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    font_card = b.push_div(font_card, b.text_block("Appearance", &font_status));
    if fonts_supported {
       font_card = b.push_div(font_card, b.divider());
-      font_card = b.push_div(
-         font_card,
+      let show_fonts = UI_STATE
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .show_fonts;
+      let trigger = if show_fonts {
+         format!("{current} ▴")
+      } else {
+         format!("{current} ▾")
+      };
+      // A group that holds the trigger and the absolutely-positioned menu, so
+      // the menu overlays below the trigger without growing the card.
+      let mut group = b.v_stack(0.0);
+      group = b.push_div(
+         group,
          b.action_row(
             "gumicord-font-system",
             "System font",
-            "Pick an installed font from a popup. Applies immediately.",
-            &current,
-            BtnVariant::Secondary,
+            "Pick an installed font. Applies immediately.",
+            &trigger,
+            if show_fonts {
+               BtnVariant::Primary
+            } else {
+               BtnVariant::Secondary
+            },
             BtnSize::Small,
             Action::ToggleSystemFonts,
          ),
       );
+      if show_fonts {
+         let families = crate::font_files::system_families();
+         let mut menu = b.popup_menu(44.0, 0.0, 300.0);
+         for family in &families {
+            let selected = family == &current;
+            let label = if selected {
+               format!("✓  {family}")
+            } else {
+               family.clone()
+            };
+            menu = b.push_button(
+               menu,
+               &format!("gumicord-font-opt-{family}"),
+               &label,
+               if selected {
+                  BtnVariant::Primary
+               } else {
+                  BtnVariant::Secondary
+               },
+               BtnSize::Small,
+               Action::UseSystemFont(family.clone()),
+            );
+         }
+         group = b.push_div(group, menu);
+      }
+      font_card = b.push_div(font_card, group);
       if crate::font_files::file_install_supported() {
          font_card = b.push_div(font_card, b.divider());
          font_card = b.push_div(
