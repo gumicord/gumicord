@@ -26,7 +26,7 @@ Open [sunbird.tools](https://sunbird.tools/) and pick your platform. The install
 - **Android (9+, arm64 and armv7):** the site builds a ready-to-install Sunbird APK in your browser, either as `com.discord` or side by side as `com.discord.phoenix`, with the plugins you pick (and, if you want them, custom plugins or a Frida gadget).
 - **iOS:** the site prepares a Sunbird IPA from a decrypted Discord IPA in your browser, ready to sideload with a tool such as AltStore or Sideloadly.
 - **Windows (x86-64):** run `SunbirdSetup.exe` from the site. It installs the Sunbird launcher, which starts Discord with the mod loaded and updates itself on every launch. It also adds a no-plugin fallback shortcut for Discord builds Sunbird has not caught up with yet.
-- **Linux (x86-64):** run the command below. It installs the Sunbird launcher and app menu entry, plus the same no-plugin fallback.
+- **Linux (x86-64, and arm64 in progress):** run the command below. It installs the Sunbird launcher and app menu entry, plus the same no-plugin fallback, and picks the loader that matches Discord's own architecture.
 
   ```sh
   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh

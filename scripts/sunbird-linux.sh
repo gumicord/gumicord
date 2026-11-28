@@ -91,6 +91,19 @@ discord=$(realpath "$discord")
 [ -x "$discord" ] || chmod +x "$discord"
 echo "Using Discord Phoenix at $discord"
 
+# The loader has to match Discord's own architecture, which its ELF header
+# names (e_machine at byte 18). A wrapper script falls back to this machine's.
+machine=$(od -An -tx1 -j18 -N2 "$discord" 2>/dev/null | tr -d ' \n')
+[ "$(head -c 4 "$discord" 2>/dev/null | od -An -c | tr -d ' ')" = '177ELF' ] || machine=
+case ${machine:-$(uname -m)} in
+   3e00 | x86_64 | amd64) loader=libphoenix-linux-x86_64.so ;;
+   b700 | aarch64 | arm64) loader=libphoenix-linux-aarch64.so ;;
+   *)
+      echo "Sunbird has Linux loaders for x86-64 and arm64 only, and $discord is neither." >&2
+      exit 1
+      ;;
+esac
+
 # Single-quotes a value for the generated launcher.
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 
@@ -104,6 +117,7 @@ cat >"$home/sunbird.new" <<EOF
 home=$(q "$home")
 site=$(q "$site")
 discord=$(q "$discord")
+loader=$(q "$loader")
 fetch() { curl -fsSL --proto $proto --proto-redir =https "\$@" 2>/dev/null; }
 # CRC-32 as version.json lists it: gzip's trailer holds it, little-endian.
 crc32() { gzip -c <"\$1" | tail -c8 | od -An -N4 -tu4 | tr -d ' \\n'; }
@@ -134,7 +148,7 @@ fi
 unset SUNBIRD_SELF_UPDATED
 if [ -n "\$version" ] && [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; then
    tmp=\$(mktemp "\$home/libphoenix.so.XXXXXX")
-   if fetch --max-time 60 -o "\$tmp" "\$site/plugins/libphoenix-linux-x86_64.so"; then
+   if fetch --max-time 60 -o "\$tmp" "\$site/plugins/\$loader"; then
       mv "\$tmp" "\$home/libphoenix.so"
       echo "\$version" >"\$home/version"
    else
