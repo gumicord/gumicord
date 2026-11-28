@@ -161,6 +161,17 @@ pub fn on_resolve_font(text_system: usize) {
    if REGISTERED.get().is_some() || text_system == 0 {
       return;
    }
+   // Cheap check first: `target()` parses every loaded module's PE headers, so
+   // only pay for it when a font is actually staged. Without this, a user with
+   // no font file would re-parse the image on every text layout, which can crash
+   // early in startup on a module that is not fully mapped yet.
+   if PENDING
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .is_none()
+   {
+      return;
+   }
    let Ok(image) = phoenix_runtime::target() else {
       return;
    };
