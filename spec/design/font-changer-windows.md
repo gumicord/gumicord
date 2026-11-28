@@ -165,37 +165,28 @@ fonts can be chosen, which the spec accepts.
 ## File registration (M8, GumiCord divergence)
 
 The file installer adds a font file to DirectWrite so its family resolves, then
-lets the substitution above target it. It does not need a hardcoded locator: the
-`PlatformTextSystem` vtable is discovered from the live object.
+lets the substitution above target it. It does not need a `TextSystem` field
+offset: the `DirectWriteTextSystem` is captured from `font_id` itself.
 
-`TextSystem` (gpui-pre 0.3.12) has `platform_text_system: Arc<dyn
-PlatformTextSystem>` as its first field, so from the `&TextSystem` the
-`resolve_font` observer receives:
+`font_id` (RVA located from the `"Failed to select font"` string) has the ABI
+`fn(sret, &self, &Font)`, so its `rdx` argument is `&DirectWriteTextSystem`.
+The runtime observes `font_id` and, on the first call after a file is staged,
+reads `this` from `rdx` and calls `add_fonts` (vtable slot 0 of the same vtable,
+whose slot 3 is `font_id`) with a `Vec<Cow<'static, [u8]>>` built from the file
+bytes. `add_fonts` takes the state write lock; the observer runs before the
+original `font_id` takes its read lock, so there is no deadlock.
 
-```text
-self + 0x00  Arc data pointer   -> DirectWriteTextSystem
-self + 0x08  Arc vtable pointer
-vtable + 0x00  add_fonts  (slot 0)
-vtable + 0x18  font_id    (slot 3, used only as a sanity check)
-```
+This was confirmed live with Frida on Phoenix 0.1.0.2208: hooking `font_id`
+and reading `rdx` gave a `this` for which `all_font_names` returned 138
+families without crashing. The `add_fonts` call uses `extern "Rust"` with real
+Rust types, so the `Vec`/`Cow` layout matches by construction.
 
-`font_files::on_resolve_font` runs once, on the first `resolve_font` call after
-a file is staged (at startup, from `fonts.conf`):
+The earlier offset-0 guess failed because `platform_text_system` is reordered by
+repr(Rust); capturing `this` from `font_id` avoids the field offset entirely.
+The per-user system font install was rejected (it modifies the user's font set)
+and is not used.
 
-1. Read `(data, vtable)` from `self`.
-2. Validate `data` and `vtable` sit in a readable image segment, and `add_fonts`
-   and `font_id` in an executable one, using `phoenix_runtime::target()`. A
-   wrong field offset fails these checks, so it falls closed to the UI font
-   instead of calling garbage.
-3. Build `Vec<Cow<'static, [u8]>>` from the leaked file bytes and call slot 0
-   with `data` and a pointer to the `Vec`, the `fn(&self, Vec<Cow>) ->
-   Result<()>` layout. The `Vec` is forgotten to avoid a double free through the
-   by-value ABI.
-4. Log success or the error; never panic (the call is wrapped in
-   `catch_unwind`).
-
-The file bytes are staged by `font_files::apply` at startup, so the choice
-applies on the next start, matching the settings text. The substitution then
-uses the file's family for `gg sans`/`ABC Ginto`, exactly as an installed family
-would. The remaining unknown is the `add_fonts` ABI and the field offset on the
-real binary, which the segment validation guards but a device run must confirm.
+`font_id` and `add_fonts` are located by `sigs::desktop::direct_write_fonts`
+and covered by `sigscan check` (`direct write fonts` on Phoenix 0.1.0.2208:
+`font_id=0xbe656a0 add_fonts=0xbe65b60`). If the locator fails, the feature
+stays off and Patch Health records `font_changer`.

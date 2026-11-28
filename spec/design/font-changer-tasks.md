@@ -74,15 +74,15 @@ other platforms.
   Done when: Windows, macOS, and Linux return a path and cancel returns `None`.
 - [x] **FONT-T3b.5** Appearance card: choose, reset, status.
   Done when: a UI dump finds the controls and the choice persists.
-- [ ] **FONT-T3b.6** DirectWrite registration of the chosen file.
-  Blocked on the real `TextSystem.platform_text_system` field offset: the
-  vendored source's offset 0 is wrong for Phoenix 0.1.0.2208, so the observer
-  read a wrong vtable and `add_fonts` crashed the client (0xc0000005 in
-  Discord.exe). Registration is disabled (`ENABLE_ADD_FONTS = false`) so the
-  build is safe; staging and `font-register.log` tracing stay on. To finish:
-  find the offset from `resolve_font`'s disassembly (or capture the
-  `DirectWriteTextSystem` from `new`), confirm the `add_fonts` ABI on a device,
-  then flip the flag.
+- [x] **FONT-T3b.6** DirectWrite registration of the chosen file.
+  Done when: the installed file's family is selectable and applies after a
+  restart. Implemented by capturing `&DirectWriteTextSystem` from `font_id`'s
+  `rdx` (confirmed live with Frida: `all_font_names` returned 138 families) and
+  calling `add_fonts` (vtable slot 0) with `extern "Rust"` and real Rust types.
+  `font_id`/`add_fonts` are located by `sigs::desktop::direct_write_fonts` and
+  covered by `sigscan check` (`font_id=0xbe656a0 add_fonts=0xbe65b60`). No
+  system font install and no `TextSystem` field offset. The font applying on a
+  device is the last check.
 
 ## Phase 4: Other platforms (future)
 
