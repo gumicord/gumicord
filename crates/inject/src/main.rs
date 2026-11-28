@@ -594,20 +594,22 @@ mod windows {
       }
       let updated = site().and_then(|site| {
          if site.is_empty() {
-            // No GumiCord site yet: use the local loader. Fall back to a
-            // loader shipped next to the launcher before giving up.
-            if dll.is_file() {
+            // No GumiCord site yet: prefer a loader shipped next to the
+            // launcher (the release combo), replacing an older installed one,
+            // then fall back to whatever is already installed.
+            if let Some(src) = local_dll_next_to(&me) {
+               if !same_file(&src, &dll) {
+                  fs::copy(&src, &dll).context("copying the local phoenix.dll")?;
+               }
                return Ok(true);
             }
-            return match local_dll_next_to(&me) {
-               Some(src) => {
-                  fs::copy(&src, &dll).context("copying the local phoenix.dll")?;
-                  Ok(true)
-               },
-               None => misstep::bail!(
+            return if dll.is_file() {
+               Ok(true)
+            } else {
+               misstep::bail!(
                   "phoenix.dll is not installed at {} and GumiCord has no update site yet",
                   dll.display()
-               ),
+               )
             };
          }
          let manifest =
