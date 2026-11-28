@@ -1026,6 +1026,7 @@ declare namespace Phoenix {
     /// The raw view tree methods are present with `hooks`. Icon URLs must point at Discord's CDN
     /// without `http`.
     readonly ui: Ui;
+    readonly platform: Platform;
     readonly commands: Commands;
     readonly log: Log;
     readonly storage: Storage;
@@ -1068,8 +1069,8 @@ declare namespace Phoenix {
   interface Fonts {
     /// Whether this Discord build's text system could be hooked.
     supported(): boolean;
-    /// Installed families by their English name, sorted. Windows only.
-    list?(): string[];
+    /// Installed families by their English name, sorted.
+    list(): string[];
     /// `main` replaces gg sans and ABC Ginto, `mono` replaces gg sans mono (code blocks).
     set(fonts: { main?: string; mono?: string }): void;
     clear(): void;
@@ -1084,18 +1085,23 @@ declare namespace Phoenix {
   }
 
   /// A theme sets `--bg-primary`, `--bg-secondary`, `--bg-tertiary`, `--bg-elevated`,
-  /// `--accent-color`, `--text-normal`, `--text-muted`, `--ui-border-color`, `--radius-scale` and
-  /// `--override-nitro` in a `.theme.css` file. Unloading the plugin that applied one brings back
+  /// `--accent-color`, `--text-normal`, `--text-muted`, `--ui-border-color`, and `--radius-scale`
+  /// in a `.theme.css` or `.theme.json` file. Unloading the plugin that applied one brings back
   /// Discord's colors.
   interface Themes {
     /// Whether this Discord build's renderer could be themed.
     supported(): boolean;
     /// The `*.theme.css` files in the themes folder, by file name.
     list(): InstalledTheme[];
-    /// Applies a theme from `list()`.
+    /// Applies a theme from `list()` and keeps it after a restart until `clear()`, `setCss()`, or
+    /// unloading the plugin.
     apply(id: string): void;
     /// Applies stylesheet text, such as a bundled preset. Returns whether it themes anything.
     setCss(css: string): boolean;
+    /// Reloads the active theme file applied by this plugin from disk.
+    reload(): boolean;
+    /// Returns the persisted quick-CSS overlay from `themes.json`.
+    quickCss(): string;
     clear(): void;
     openThemesDir(): void;
   }
@@ -1127,6 +1133,8 @@ declare namespace Phoenix {
   /// - `messages` `phoenix.messages`, which reads and rewrites message and composer text.
   /// - `hooks` `bridge`, the raw view tree and `gateway.onSend`, plus everything above.
   type Permission = "gateway" | "discord" | "http" | "messages" | "hooks";
+
+  type Platform = "android" | "ios" | "windows" | "linux" | "macos";
 
   interface Bridge {
     /// Invokes a native Phoenix host module method by its `hh.jb` numeric IDs (see
@@ -1468,11 +1476,12 @@ declare namespace Phoenix {
   /// land a moment after the screen they belong to. Everything goes away when the plugin is
   /// turned off.
   interface Ui {
-    /// In the chat header, left of search. On Windows Desktop Phoenix, in the channel toolbar after the
+    /// In the chat header, left of search. On Desktop Phoenix, in the channel toolbar after the
     /// member list button (where Discord shows one), with `label` as its tooltip and `icon` mapped
     /// to Mana's icon of that name (`res://ic_mana_panel_open` is `PanelOpen`); `tint` is ignored.
     addHeaderButton(options: ButtonOptions): ButtonRemover;
-    /// In the message box, left of the emoji button.
+    /// In the message box, left of the emoji button. On Desktop Phoenix, a button labeled `label`
+    /// left of the chat bar, drawn as the primary button while `tint` is set; `icon` is ignored.
     addComposerButton(options: ButtonOptions): ButtonRemover;
     /// A line under each message's content, or after its timestamp with `placement: "header"`.
     /// It runs once per message and place, and the result is kept until `update`.
@@ -1502,7 +1511,11 @@ declare namespace Phoenix {
       danger?: boolean;
       priority?: number;
       visible?(ctx: MessageContext): boolean | Promise<boolean>;
-      onPress(ctx: MessageContext): void;
+      /// Required unless `children` is given.
+      onPress?(ctx: MessageContext): void;
+      /// Makes the row a submenu of these. Desktop shows a native submenu, or the rows inline on a
+      /// build without one to copy; phones ignore it for now and need `onPress`.
+      children?: { label: string; icon?: Icon; danger?: boolean; onPress(ctx: MessageContext): void }[];
     }): Remover;
     /// A section at the end of a profile's main tab.
     addProfileSection(options: {
@@ -1549,16 +1562,17 @@ declare namespace Phoenix {
     /// requests themselves stay listed. Desktop only.
     hideCount?(count: "friendRequests" | "messageRequests"): Remover;
     /// Turns off Desktop Phoenix's solo DM call disconnect after 3 minutes (`"dmCall"`) or the
-    /// guild AFK move and disconnect (`"guildAfk"`) until the returned function runs. Windows and
-    /// Linux only.
+    /// guild AFK move and disconnect (`"guildAfk"`) until the returned function runs. Desktop
+    /// only.
     disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
     /// Collapses the channel sidebar to the server rail until the returned function runs, the
     /// way Discord's member list toggle hides members. The width the user dragged it to comes
-    /// back on restore. Available on Windows Desktop Phoenix builds with a recognized sidebar.
+    /// back on restore. Available on Desktop Phoenix builds with a recognized sidebar.
     collapseChannels?(): Remover;
     /// Runs `run` when `key` (one letter or digit) is pressed with the given modifiers while
     /// Discord is focused, and keeps the key from Discord. `ctrl` or `alt` is required.
-    /// Desktop Phoenix on Windows only; a no-op elsewhere.
+    /// Desktop Phoenix only. On macOS `ctrl` is Command and `alt` is Option. Linux and macOS
+    /// match the key by its place on a US QWERTY keyboard, whatever the layout.
     addShortcut?(options: {
       key: string;
       ctrl?: boolean;
@@ -1610,6 +1624,9 @@ declare namespace Phoenix {
     disableHaptics?(): Remover;
     /// Copies `text` to the device clipboard.
     copy(text: string): void;
+    /// Opens an `https://`, `http://` or `discord://` link in the default browser, and throws for
+    /// anything else. Links off Discord need `http`. Desktop only for now.
+    openUrl?(url: string): void;
     /// A short message at the bottom of the screen, in a banner at the top on iOS, or in a banner
     /// in the bottom right corner on desktop.
     toast(text: string): void;

@@ -263,6 +263,14 @@ fn check(
          .map(|registry| format!("{} events", registry.iter().count()))
          .map_err(Clone::clone),
    );
+   report(
+      "handler ok word",
+      registry
+         .as_ref()
+         .map_err(Clone::clone)
+         .and_then(|registry| registry.ok_word(image, ix.isa))
+         .map(|word| format!("{word:#x}")),
+   );
    match machine {
       Machine::X86_64 => {
          let abi = x86::Abi::of(image);
@@ -402,6 +410,10 @@ fn check(
             desktop::svg_builders(image).map(|svg| format!("{svg:x?}")),
          );
          report("asset loader", desktop::asset_load(image).map(at));
+         report(
+            "icon names",
+            desktop::icon_names(image).map(|names| format!("{} names", names.len())),
+         );
          let row = locate::message::message_row(ix);
          report(
             "message context menu",
@@ -461,84 +473,6 @@ fn check(
             }),
          );
          report("composer gift", desktop::composer_gift(image).map(at));
-         report("resolve font", desktop::resolve_font(image).map(at));
-         if abi == x86::Abi::Win64 {
-            report(
-               "direct write fonts",
-               desktop::direct_write_fonts(image).map(|(font_id, add_fonts)| {
-                  format!("font_id={font_id:x} add_fonts={add_fonts:x}")
-               }),
-            );
-            report(
-               "ready text",
-               registry
-                  .as_ref()
-                  .map_err(|_| "needs the registry".to_owned())
-                  .and_then(|registry| {
-                     let id = registry.id("READY").ok_or("no READY")?;
-                     desktop::ready_parse(image, registry.entry(id).handler)
-                        .and_then(|parse| desktop::ready_text(image, parse))
-                  })
-                  .map(at),
-            );
-            report(
-               "ready session",
-               registry
-                  .as_ref()
-                  .map_err(|_| "needs the registry".to_owned())
-                  .and_then(|registry| {
-                     let id = registry.id("READY").ok_or("no READY")?;
-                     desktop::ready_parse(image, registry.entry(id).handler)
-                        .and_then(|parse| desktop::ready_session(image, parse))
-                  })
-                  .map(|session| {
-                     format!(
-                        "{} (kind +{:#x} = {}, raw +{:#x})",
-                        at(session.func),
-                        session.kind,
-                        session.raw_kind,
-                        session.raw
-                     )
-                  }),
-            );
-            report(
-               "channel toolbar",
-               desktop::channel_toolbar(image).map(|toolbar| {
-                  format!(
-                     "button {}, append {}, sizes {:#x}/{:#x}, click +{:#x}",
-                     at(toolbar.button_site),
-                     at(toolbar.append_site),
-                     toolbar.button_size,
-                     toolbar.toolbar_size,
-                     toolbar.on_click,
-                  )
-               }),
-            );
-            report(
-               "channel sidebar",
-               desktop::channel_sidebar(image).map(|sidebar| {
-                  format!(
-                     "column {}, publish {}, rail {}, handle {}",
-                     at(sidebar.column_site),
-                     at(sidebar.publish_site),
-                     at(sidebar.rail),
-                     at(sidebar.handle_site),
-                  )
-               }),
-            );
-            report(
-               "scene draw",
-               desktop::scene_draw(image).map(|found| {
-                  format!(
-                     "{} quads +{:#x}, mono +{:#x}, subpixel +{:#x}",
-                     at(found.draw),
-                     found.quads,
-                     found.mono,
-                     found.subpixel
-                  )
-               }),
-            );
-         }
          let json = desktop::message_json(image);
          report(
             "message json",

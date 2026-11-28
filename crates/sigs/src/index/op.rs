@@ -61,6 +61,20 @@ impl Isa {
       }
    }
 
+   /// The register a function returning through a slot receives it in: `x8`
+   /// on arm64, the first argument elsewhere.
+   #[must_use]
+   pub const fn slot(self) -> Option<Reg> {
+      if matches!(self, Self::Aarch64) { Some(8) } else { self.arg(0) }
+   }
+
+   /// The register argument `index` of a function returning through a slot
+   /// arrives in, past the slot where it takes an argument register.
+   #[must_use]
+   pub const fn slot_arg(self, index: usize) -> Option<Reg> {
+      if matches!(self, Self::Aarch64) { self.arg(index) } else { self.arg(index + 1) }
+   }
+
    /// The stack pointer.
    #[must_use]
    pub const fn sp(self) -> Reg {
@@ -93,6 +107,19 @@ impl Isa {
    #[must_use]
    pub const fn ret(self) -> Reg {
       0
+   }
+
+   /// The register the hidden pointer to a large return value arrives in.
+   #[must_use]
+   pub const fn sret(self) -> Reg {
+      match self {
+         #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+         Self::X86_64 { win64: true } => 1,
+         #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+         Self::X86_64 { win64: false } => 7,
+         Self::Aarch64 => 8,
+         Self::Thumb2 => 0,
+      }
    }
 }
 
@@ -331,6 +358,28 @@ fn x86(image: &Image<'_>, code: &[u8], ip: usize, limit: usize) -> Vec<Step> {
                },
                _ => Op::Other,
             }
+         },
+         (_, Mnemonic::Add)
+            if instruction.op0_kind() == OpKind::Register
+               && matches!(
+                  instruction.op1_kind(),
+                  OpKind::Immediate8
+                     | OpKind::Immediate8to64
+                     | OpKind::Immediate32
+                     | OpKind::Immediate8to32
+                     | OpKind::Immediate32to64
+                     | OpKind::Immediate16
+               ) =>
+         {
+            gpr(instruction.op0_register())
+               .filter(|&reg| reg != 4)
+               .map_or(Op::Other, |reg| {
+                  Op::Offset {
+                     reg,
+                     base: reg,
+                     offset: instruction.immediate(1).cast_signed() as isize,
+                  }
+               })
          },
          (_, Mnemonic::Mov | Mnemonic::Movzx | Mnemonic::Movsx | Mnemonic::Movsxd) => {
             let base = gpr(instruction.memory_base());

@@ -1,101 +1,18 @@
 //! Font overrides: Discord's own families swapped for installed ones.
 //!
-//! GPUI's `TextSystem::resolve_font(&self, font: &Font)` is observed; on entry,
+//! GPUI's `TextSystem::resolve_font(&self, font: &Font)` is hooked; on entry,
 //! before its caches, a `gg sans` or `ABC Ginto` family becomes the main font
 //! and `gg sans mono` the code font, so a change shows once text is laid out
 //! again. Families the system can't find fall back to its UI font, as GPUI
 //! does for any font.
-//!
-//! `resolve_font` is core GPUI, so the family rewrite is the same on every
-//! platform; only the hook differs (x86 `observe` on Windows/Linux, a sunhook
-//! `Inline` detour on macOS arm64).
 
 use std::sync::{
    PoisonError,
    RwLock,
 };
 
-use crate::gpui::SharedString;
-
 /// The main and code families, empty for Discord's own.
 static FONTS: RwLock<(&'static str, &'static str)> = RwLock::new(("", ""));
-
-#[derive(Clone, Copy)]
-enum Role {
-   Main,
-   Mono,
-}
-
-impl Role {
-   fn of(family: &str) -> Option<Self> {
-      if family.starts_with("gg sans mono") {
-         Some(Self::Mono)
-      } else if family.starts_with("gg sans") || family.starts_with("ABC Ginto") {
-         Some(Self::Main)
-      } else {
-         None
-      }
-   }
-}
-
-/// `SharedString` tags, as [`SharedString`] documents them. Below `STATIC` the
-/// tag is the length of text stored inline after it.
-const STATIC: u8 = 0x18;
-const ARC: u8 = 0x19;
-
-/// The family's text, borrowed from `family`.
-///
-/// # Safety
-///
-/// `family` is a live `SharedString`.
-unsafe fn text(family: &SharedString) -> Option<&str> {
-   let (bytes, len) = match family.tag {
-      // `gg sans` and its siblings are short enough to sit inline.
-      len @ 0..STATIC => {
-         let inline = std::ptr::from_ref(family).cast::<u8>().wrapping_add(1);
-         (inline, len.into())
-      },
-      STATIC => (family.ptr, family.len),
-      // SAFETY: an `Arc<str>`'s bytes follow its two counts.
-      ARC => (unsafe { family.ptr.add(16) }, family.len),
-      _ => return None,
-   };
-   if bytes.is_null() || len > 256 {
-      return None;
-   }
-   // SAFETY: the string's own bytes, live as long as `family`.
-   std::str::from_utf8(unsafe { std::slice::from_raw_parts(bytes, len) }).ok()
-}
-
-/// Rewrites `family` (a live `&mut SharedString`) to the role's chosen family.
-///
-/// # Safety
-///
-/// `family` points at the `Font.family` field of a live `&Font`.
-unsafe fn rewrite(family: *mut SharedString) {
-   let fonts = *FONTS.read().unwrap_or_else(PoisonError::into_inner);
-   if fonts == ("", "") {
-      return;
-   }
-   // A panic must not unwind into the text system.
-   let _ = std::panic::catch_unwind(|| {
-      // SAFETY: `family` is a live `Font.family`.
-      let Some(role) = (unsafe { text(&*family) }).and_then(Role::of) else {
-         return;
-      };
-      let to = match role {
-         Role::Main => fonts.0,
-         Role::Mono => fonts.1,
-      };
-      if to.is_empty() {
-         return;
-      }
-      // SAFETY: the caller's `Font` outlives the call, and a static string
-      // needs no drop. An `Arc` family overwritten keeps one count it never
-      // gives back, so its bytes live on, bounded by Discord's few families.
-      unsafe { family.write(SharedString::from_static(to)) };
-   });
-}
 
 /// Sets both families, `""` keeping Discord's.
 pub fn set(main: &str, mono: &str) {
@@ -109,38 +26,33 @@ pub fn clear() {
 }
 
 pub fn is_supported() -> bool {
-   #[cfg(target_arch = "x86_64")]
-   {
-      hook::installed()
-   }
-   #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-   {
-      machook::installed()
-   }
-   #[cfg(not(any(
-      target_arch = "x86_64",
-      all(target_os = "macos", target_arch = "aarch64")
-   )))]
-   {
-      false
-   }
+   hook::installed()
 }
 
-pub fn install(image: &phoenix_hook::image::Image<'static>) {
-   #[cfg(target_arch = "x86_64")]
-   {
-      hook::install(image);
-   }
-   #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-   {
-      machook::install(image);
-   }
+pub fn install(image: &phoenix_hook::image::Image<'static>, ix: &phoenix_sigs::index::Index<'_>) {
+   hook::install(image, ix);
+}
+
+/// Installed font families by the name GPUI's text system finds them by,
+/// sorted.
+pub fn families() -> Vec<String> {
+   #[cfg(windows)]
+   let mut out = dwrite::families();
+   #[cfg(target_os = "macos")]
+   let mut out = coretext::families();
+   #[cfg(target_os = "linux")]
+   let mut out = fontconfig::families();
+   // Some fonts name their family with nothing printable.
+   out.retain(|name| !name.trim().is_empty());
+   out.sort_unstable_by_key(|name| name.to_lowercase());
+   out.dedup();
+   out
 }
 
 /// The system font collection's family names, the ones GPUI's DirectWrite
 /// text system finds by name, through raw COM vtables.
 #[cfg(windows)]
-pub mod dwrite {
+mod dwrite {
    type Com = *mut *const usize;
 
    #[repr(C)]
@@ -205,8 +117,8 @@ pub mod dwrite {
       }
    }
 
-   /// Installed font families by their English name, sorted.
-   pub fn families() -> Vec<String> {
+   /// Installed font families by their English name.
+   pub(super) fn families() -> Vec<String> {
       let mut out = Vec::new();
       let mut factory: Com = std::ptr::null_mut();
       // SAFETY: a shared factory (kind 0) written to `factory` on success.
@@ -244,123 +156,284 @@ pub mod dwrite {
          }
          release(factory);
       }
-      // Some fonts name their family with nothing printable.
-      out.retain(|name| !name.trim().is_empty());
-      out.sort_unstable_by_key(|name| name.to_lowercase());
-      out.dedup();
       out
    }
 }
 
-#[cfg(target_arch = "x86_64")]
-mod hook {
-   use std::sync::OnceLock;
-
-   use phoenix_hook::{
-      image::Image,
-      x86::{
-         Observed,
-         Regs,
-         observe,
-      },
+/// CoreText's family names, the ones GPUI's text system finds by name.
+#[cfg(target_os = "macos")]
+mod coretext {
+   use std::ffi::{
+      c_char,
+      c_void,
    };
-   use phoenix_sigs::desktop;
 
-   use super::rewrite;
-   use crate::gpui::SharedString;
+   type CfRef = *const c_void;
 
-   static HOOK: OnceLock<Observed> = OnceLock::new();
+   const UTF8: u32 = 0x0800_0100;
 
-   pub(super) fn installed() -> bool {
-      HOOK.get().is_some()
+   #[link(name = "CoreText", kind = "framework")]
+   unsafe extern "C" {
+      fn CTFontManagerCopyAvailableFontFamilyNames() -> CfRef;
    }
 
-   pub(super) fn install(image: &Image<'static>) {
-      let func = match desktop::resolve_font(image) {
-         Ok(func) => func,
+   #[link(name = "CoreFoundation", kind = "framework")]
+   unsafe extern "C" {
+      fn CFArrayGetCount(array: CfRef) -> isize;
+      fn CFArrayGetValueAtIndex(array: CfRef, index: isize) -> CfRef;
+      fn CFStringGetLength(string: CfRef) -> isize;
+      fn CFStringGetMaximumSizeForEncoding(length: isize, encoding: u32) -> isize;
+      fn CFStringGetCString(string: CfRef, buf: *mut c_char, size: isize, encoding: u32) -> u8;
+      fn CFRelease(object: CfRef);
+   }
+
+   /// # Safety
+   ///
+   /// `string` is a live `CFString`.
+   unsafe fn text(string: CfRef) -> Option<String> {
+      // SAFETY: `buf` holds the most UTF-8 bytes `string` can take plus the NUL
+      // `CFStringGetCString` writes.
+      unsafe {
+         let size = CFStringGetMaximumSizeForEncoding(CFStringGetLength(string), UTF8) + 1;
+         let mut buf = vec![0u8; usize::try_from(size).ok()?];
+         if CFStringGetCString(string, buf.as_mut_ptr().cast(), size, UTF8) == 0 {
+            return None;
+         }
+         let len = buf.iter().position(|&byte| byte == 0)?;
+         buf.truncate(len);
+         String::from_utf8(buf).ok()
+      }
+   }
+
+   pub(super) fn families() -> Vec<String> {
+      // SAFETY: the copied array is a live `CFArray` of `CFString`s, released
+      // once read.
+      unsafe {
+         let names = CTFontManagerCopyAvailableFontFamilyNames();
+         if names.is_null() {
+            return Vec::new();
+         }
+         let out = (0..CFArrayGetCount(names))
+            .filter_map(|index| text(CFArrayGetValueAtIndex(names, index)))
+            // Names starting with a dot are the system's hidden UI fonts.
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+         CFRelease(names);
+         out
+      }
+   }
+}
+
+/// fontconfig's family names, loaded with `dlopen` so a system without it
+/// only lists nothing.
+#[cfg(target_os = "linux")]
+mod fontconfig {
+   use std::ffi::{
+      CStr,
+      c_char,
+      c_int,
+      c_void,
+   };
+
+   use crate::fetch::curl::sym;
+
+   type Pattern = *mut c_void;
+   type ObjectSet = *mut c_void;
+
+   #[repr(C)]
+   struct FontSet {
+      nfont: c_int,
+      _size: c_int,
+      fonts: *const Pattern,
+   }
+
+   const FAMILY: &CStr = c"family";
+   const MATCH: c_int = 0;
+
+   pub(super) fn families() -> Vec<String> {
+      // SAFETY: each symbol is read with its type from `fontconfig.h`, and
+      // every object created is destroyed. The library stays loaded.
+      unsafe {
+         let lib = libc::dlopen(c"libfontconfig.so.1".as_ptr(), libc::RTLD_NOW);
+         if lib.is_null() {
+            log::warn!("desktop fonts: libfontconfig.so.1 is not installed, no fonts listed");
+            return Vec::new();
+         }
+         let Some(names) = (|| {
+            let pattern_create: unsafe extern "C" fn() -> Pattern = sym(lib, c"FcPatternCreate")?;
+            let pattern_destroy: unsafe extern "C" fn(Pattern) = sym(lib, c"FcPatternDestroy")?;
+            let set_create: unsafe extern "C" fn() -> ObjectSet = sym(lib, c"FcObjectSetCreate")?;
+            let set_add: unsafe extern "C" fn(ObjectSet, *const c_char) -> c_int =
+               sym(lib, c"FcObjectSetAdd")?;
+            let set_destroy: unsafe extern "C" fn(ObjectSet) = sym(lib, c"FcObjectSetDestroy")?;
+            let list: unsafe extern "C" fn(*mut c_void, Pattern, ObjectSet) -> *mut FontSet =
+               sym(lib, c"FcFontList")?;
+            let list_destroy: unsafe extern "C" fn(*mut FontSet) = sym(lib, c"FcFontSetDestroy")?;
+            let get: unsafe extern "C" fn(
+               Pattern,
+               *const c_char,
+               c_int,
+               *mut *const c_char,
+            ) -> c_int = sym(lib, c"FcPatternGetString")?;
+
+            let pattern = pattern_create();
+            let objects = set_create();
+            set_add(objects, FAMILY.as_ptr());
+            // A null config lists the current one, loading it on first use.
+            let fonts = list(std::ptr::null_mut(), pattern, objects);
+            set_destroy(objects);
+            pattern_destroy(pattern);
+            if fonts.is_null() {
+               return Some(Vec::new());
+            }
+            let count = usize::try_from((*fonts).nfont).unwrap_or(0);
+            let patterns = if count == 0 || (*fonts).fonts.is_null() {
+               &[][..]
+            } else {
+               std::slice::from_raw_parts((*fonts).fonts, count)
+            };
+            let names = patterns
+               .iter()
+               .filter_map(|&font| {
+                  let mut name = std::ptr::null();
+                  // The first family is the font's own, later ones are
+                  // localized.
+                  (get(font, FAMILY.as_ptr(), 0, &raw mut name) == MATCH && !name.is_null())
+                     .then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
+               })
+               .collect();
+            list_destroy(fonts);
+            Some(names)
+         })() else {
+            log::warn!("desktop fonts: libfontconfig.so.1 lacks a listing symbol");
+            return Vec::new();
+         };
+         names
+      }
+   }
+}
+
+mod hook {
+   use std::sync::{
+      OnceLock,
+      PoisonError,
+   };
+
+   use phoenix_hook::image::Image;
+   use phoenix_sigs::{
+      index::Index,
+      locate,
+   };
+
+   use super::FONTS;
+   use crate::gpui::SharedString;
+
+   /// `TextSystem::resolve_font(&self, &Font) -> FontId`.
+   type ResolveFn = unsafe extern "C" fn(*const u8, *mut SharedString) -> usize;
+
+   static ORIGINAL: OnceLock<ResolveFn> = OnceLock::new();
+
+   #[derive(Clone, Copy)]
+   enum Role {
+      Main,
+      Mono,
+   }
+
+   impl Role {
+      fn of(family: &str) -> Option<Self> {
+         if family.starts_with("gg sans mono") {
+            Some(Self::Mono)
+         } else if family.starts_with("gg sans") || family.starts_with("ABC Ginto") {
+            Some(Self::Main)
+         } else {
+            None
+         }
+      }
+   }
+
+   /// `SharedString` tags, as [`SharedString`] documents them. Below `STATIC`
+   /// the tag is the length of text stored inline after it.
+   const STATIC: u8 = 0x18;
+   const ARC: u8 = 0x19;
+
+   pub(super) fn installed() -> bool {
+      ORIGINAL.get().is_some()
+   }
+
+   pub(super) fn install(image: &Image<'static>, ix: &Index<'_>) {
+      let func = match locate::resolve_font(ix) {
+         Ok(func) => func.start,
          Err(err) => {
             log::warn!("desktop fonts: {err}, fonts disabled");
             return;
          },
       };
-      // SAFETY: `resolve_font` found a function start, and `prepare` runs
-      // before Discord's render thread exists.
-      match unsafe { observe(image, func, on_resolve_font, 0) } {
-         Ok(hook) => {
-            let _ = HOOK.set(hook);
-            log::info!("desktop fonts: observing resolve_font @ {func:#x}");
-         },
-         Err(err) => log::warn!("desktop fonts: observing resolve_font: {err}"),
+      // SAFETY: `resolve_font` found a function start, `prepare` runs before
+      // Discord's render thread exists, and the detour has its ABI.
+      if let Some(original) = unsafe {
+         crate::hook::<ResolveFn>(
+            image,
+            func,
+            on_resolve_font as *const () as usize,
+            "desktop fonts",
+         )
+      } {
+         let _ = ORIGINAL.set(original);
+         log::info!("desktop fonts: hooked resolve_font @ {func:#x}");
       }
+   }
+
+   /// The family's text, borrowed from `family`.
+   ///
+   /// # Safety
+   ///
+   /// `family` is a live `SharedString`.
+   unsafe fn text(family: &SharedString) -> Option<&str> {
+      let (bytes, len) = match family.tag {
+         // `gg sans` and its siblings are short enough to sit inline.
+         len @ 0..STATIC => {
+            let inline = std::ptr::from_ref(family).cast::<u8>().wrapping_add(1);
+            (inline, len.into())
+         },
+         STATIC => (family.ptr, family.len),
+         // SAFETY: an `Arc<str>`'s bytes follow its two counts.
+         ARC => (unsafe { family.ptr.add(16) }, family.len),
+         _ => return None,
+      };
+      if bytes.is_null() || len > 256 {
+         return None;
+      }
+      // SAFETY: the string's own bytes, live as long as `family`.
+      std::str::from_utf8(unsafe { std::slice::from_raw_parts(bytes, len) }).ok()
    }
 
    /// `resolve_font(self, font)`: rewrites `font.family`, its first field.
-   extern "C" fn on_resolve_font(_: usize, regs: &Regs) {
-      let Some(font) = usize::try_from(regs.args()[1]).ok().filter(|&p| p != 0) else {
-         return;
-      };
-      // SAFETY: `resolve_font` received a live `&Font` whose `family` starts it.
-      unsafe { rewrite(font as *mut SharedString) };
-   }
-}
-
-/// macOS arm64: a sunhook `Inline` detour on `resolve_font`.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-mod machook {
-   use std::{
-      ffi::c_void,
-      ptr::NonNull,
-      sync::OnceLock,
-   };
-
-   use phoenix_hook::{
-      Hook,
-      Inline,
-      image::Image,
-   };
-   use phoenix_sigs::macos;
-
-   use super::rewrite;
-   use crate::gpui::SharedString;
-
-   static HOOK: OnceLock<Inline> = OnceLock::new();
-
-   pub(super) fn installed() -> bool {
-      HOOK.get().is_some()
-   }
-
-   pub(super) fn install(image: &Image<'static>) {
-      let func = match macos::resolve_font(image) {
-         Ok(func) => func,
-         Err(err) => {
-            log::warn!("macos fonts: {err}, fonts disabled");
+   extern "C" fn on_resolve_font(system: *const u8, family: *mut SharedString) -> usize {
+      let fonts = *FONTS.read().unwrap_or_else(PoisonError::into_inner);
+      // A panic must not unwind into the text system.
+      let _ = std::panic::catch_unwind(|| {
+         if fonts == ("", "") || family.is_null() {
             return;
-         },
-      };
-      let target = NonNull::new(func as *mut c_void).unwrap();
-      let detour = NonNull::new(on_resolve_font as *mut c_void).unwrap();
-      // SAFETY: `resolve_font` found a function start, `prepare` runs before
-      // Discord's render thread exists, and the detour has the resolve_font ABI.
-      match unsafe { Inline::attach(target, detour) } {
-         Ok(hook) => {
-            let _ = HOOK.set(hook);
-            log::info!("macos fonts: observing resolve_font @ {func:#x}");
-         },
-         Err(err) => log::warn!("macos fonts: observing resolve_font: {err}"),
-      }
-   }
-
-   /// `resolve_font(self, font)`: rewrites `font.family`, then runs the original.
-   extern "C" fn on_resolve_font(this: *mut u8, font: *mut SharedString) -> usize {
-      // SAFETY: `resolve_font` received a live `&Font` whose `family` starts it.
-      unsafe { rewrite(font) };
-      let Some(hook) = HOOK.get() else {
-         return 0;
-      };
-      // SAFETY: the trampoline runs the original resolve_font, which has this
-      // ABI (x0 = &self, x1 = &Font, returns FontId in x0).
-      let original: extern "C" fn(*mut u8, *mut SharedString) -> usize =
-         unsafe { std::mem::transmute(hook.original().as_ptr()) };
-      original(this, font)
+         }
+         // SAFETY: `resolve_font` received a live `&Font` whose `family` starts
+         // it.
+         let Some(role) = (unsafe { text(&*family) }).and_then(Role::of) else {
+            return;
+         };
+         let to = match role {
+            Role::Main => fonts.0,
+            Role::Mono => fonts.1,
+         };
+         if to.is_empty() {
+            return;
+         }
+         // SAFETY: the caller's `Font` outlives the call, and a static string
+         // needs no drop. An `Arc` family overwritten keeps one count it never
+         // gives back, so its bytes live on, bounded by Discord's few families.
+         unsafe { family.write(SharedString::from_static(to)) };
+      });
+      let original = *ORIGINAL.wait();
+      // SAFETY: the trampoline runs the original with Discord's arguments.
+      unsafe { original(system, family) }
    }
 }
