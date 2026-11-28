@@ -115,8 +115,14 @@ Exit criteria:
 Blockers:
 
 - macOS and Linux hardware for verification.
-- GPUI's platform text system differs from DirectWrite; the design note must be
-  repeated for each platform.
+- macOS is arm64 and needs a sunhook-based observer (the x86 `observe` does not
+  apply); Linux x86-64 reuses the existing observer.
+- `resolve_font` is core GPUI, so the family rewrite generalizes; the locator,
+  font enumeration, and (phase 2) file registration are per platform. See
+  [design/font-changer-macos-linux.md](design/font-changer-macos-linux.md).
+
+Plan: phase 1 is system-font substitution (installed families) on Linux x86-64
+first, then macOS; phase 2 is file install (CoreText/fontdb).
 
 ## M4: Font changer on mobile
 

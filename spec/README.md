@@ -53,6 +53,7 @@ verification. A host test is not device verification.
 | [0010-release-and-patches.md](0010-release-and-patches.md) | GitHub Actions patch release and artifacts | Draft |
 | [design/font-changer-windows.md](design/font-changer-windows.md) | DirectWrite hook design notes | Draft |
 | [design/font-changer-tasks.md](design/font-changer-tasks.md) | Font changer implementation checklist | Draft |
+| [design/font-changer-macos-linux.md](design/font-changer-macos-linux.md) | macOS/Linux font changer design | Draft |
 
 ## Requirement IDs
 
