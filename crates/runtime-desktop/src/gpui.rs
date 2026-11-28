@@ -2457,6 +2457,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    } else {
       "Using Discord's default fonts.".to_owned()
    };
+   let mut font_menu: Option<RawDiv> = None;
    let mut font_card = b.card(10.0, 16.0, 8.0, 0.20);
    font_card = b.push_div(font_card, b.text_block("Appearance", &font_status));
    if fonts_supported {
@@ -2491,7 +2492,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
       );
       if show_fonts {
          let families = crate::font_files::system_families();
-         let mut menu = b.popup_menu(44.0, 8.0, 300.0, 220.0);
+         let mut menu = b.popup_menu(540.0, 8.0, 300.0, 220.0);
          for family in &families {
             let selected = family == &current;
             let label = if selected {
@@ -2512,7 +2513,8 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
                Action::UseSystemFont(family.clone()),
             );
          }
-         group = b.push_div(group, menu);
+         // Rendered last (see below) so it paints above the cards after it.
+         font_menu = Some(menu);
       }
       font_card = b.push_div(font_card, group);
       if crate::font_files::file_install_supported() {
@@ -2562,7 +2564,14 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
          upd_act,
       ),
    );
-   b.push_div(root, upd_card)
+   let root = b.push_div(root, upd_card);
+   // The open font menu is drawn last so it sits above every card, not behind
+   // the ones after it. Its position is page-relative; adjust to taste.
+   if let Some(menu) = font_menu {
+      b.push_div(root, menu)
+   } else {
+      root
+   }
 }
 
 fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
