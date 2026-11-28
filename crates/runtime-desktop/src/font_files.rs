@@ -153,6 +153,12 @@ pub fn apply() -> Option<String> {
 static PENDING: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 /// Whether registration ran, so it is attempted at most once per process.
 static REGISTERED: OnceLock<()> = OnceLock::new();
+/// DirectWrite `add_fonts` registration is off until its ABI is confirmed on a
+/// device. Reaching `platform_text_system` through `TextSystem` needs the real
+/// field offset (the vendored source's offset 0 is wrong for this build), and
+/// calling the wrong vtable slot crashes the client. Staging and the trace stay
+/// on so the correct offset can be found; flip this to true once it is.
+const ENABLE_ADD_FONTS: bool = false;
 
 /// Called from the `resolve_font` observer with the `&TextSystem` pointer. On
 /// the first call, if a font is pending, it registers the file with DirectWrite
@@ -224,6 +230,10 @@ pub fn on_resolve_font(text_system: usize) {
       return;
    };
    trace(&format!("registering {} bytes", bytes.len()));
+   if !ENABLE_ADD_FONTS {
+      trace("add_fonts disabled (ABI pending)");
+      return;
+   }
    register(data, add_fonts, &bytes);
 }
 

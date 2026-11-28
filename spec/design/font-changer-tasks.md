@@ -74,13 +74,15 @@ other platforms.
   Done when: Windows, macOS, and Linux return a path and cancel returns `None`.
 - [x] **FONT-T3b.5** Appearance card: choose, reset, status.
   Done when: a UI dump finds the controls and the choice persists.
-- [x] **FONT-T3b.6** DirectWrite registration of the chosen file.
-  Done when: the installed file's family is selectable and applies after a
-  restart, with the ABI confirmed on device. Implemented by discovering the
-  `PlatformTextSystem` vtable from the live `TextSystem` at `resolve_font` and
-  validating every pointer against the image's segments before calling slot 0
-  (`add_fonts`); it fails closed to the UI font. The `add_fonts` ABI and the
-  `TextSystem` field offset still need a run on a device to confirm.
+- [ ] **FONT-T3b.6** DirectWrite registration of the chosen file.
+  Blocked on the real `TextSystem.platform_text_system` field offset: the
+  vendored source's offset 0 is wrong for Phoenix 0.1.0.2208, so the observer
+  read a wrong vtable and `add_fonts` crashed the client (0xc0000005 in
+  Discord.exe). Registration is disabled (`ENABLE_ADD_FONTS = false`) so the
+  build is safe; staging and `font-register.log` tracing stay on. To finish:
+  find the offset from `resolve_font`'s disassembly (or capture the
+  `DirectWriteTextSystem` from `new`), confirm the `add_fonts` ABI on a device,
+  then flip the flag.
 
 ## Phase 4: Other platforms (future)
 
