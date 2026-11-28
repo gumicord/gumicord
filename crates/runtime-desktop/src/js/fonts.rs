@@ -33,10 +33,9 @@ pub fn object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<Object<'js>
       "supported",
       Function::new(ctx.clone(), gpui_font::is_supported)?,
    )?;
-   #[cfg(windows)]
    fonts.set(
       "list",
-      Function::new(ctx.clone(), gpui_font::dwrite::families)?,
+      Function::new(ctx.clone(), crate::font_files::system_families)?,
    )?;
    let owner = plugin.to_owned();
    fonts.set(

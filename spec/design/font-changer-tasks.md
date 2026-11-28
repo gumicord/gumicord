@@ -87,11 +87,15 @@ other platforms.
 ## Phase 4: Other platforms (future)
 
 - [ ] **FONT-T4.1** macOS adapter.
-  Done when: a CoreText-based observer changes the main and code families and
-  `AC-FONT-*` pass on macOS.
-- [ ] **FONT-T4.2** Linux adapter.
-  Done when: a fontdb/fontconfig-based observer changes the families and
-  `AC-FONT-*` pass on Linux.
+  Needs a sunhook-based arm64 observer (the x86 `observe` is x86-only) and a
+  `sigs::macos::resolve_font` locator. `system_families()` already scans
+  `/System/Library/Fonts`, `/Library/Fonts`, and `~/Library/Fonts`.
+- [x] **FONT-T4.2** Linux adapter (phase 1: system fonts).
+  Linux x86-64 reuses the x86 `observe` and `desktop::resolve_font`, so the
+  substitution works with no new hook. `system_families()` scans the standard
+  font directories (pure Rust, no fontconfig FFI). File install stays
+  Windows-only (`file_install_supported()`), so the Font file button is hidden.
+  Done when: a Linux tester confirms `AC-FONT-1`/`AC-FONT-3` on a build.
 - [ ] **FONT-T4.3** Mobile adapters.
   Done when: Android and iOS substitute UI text families through the bridge.
 

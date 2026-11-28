@@ -2476,19 +2476,21 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
          }
          font_card = b.push_div(font_card, menu);
       }
-      font_card = b.push_div(font_card, b.divider());
-      font_card = b.push_div(
-         font_card,
-         b.action_row(
-            "gumicord-font-choose",
-            "Font file",
-            "Install a .ttf, .otf, .ttc, or .otc font. Applies after a restart.",
-            "Choose...",
-            BtnVariant::Secondary,
-            BtnSize::Medium,
-            Action::ChooseFontFile,
-         ),
-      );
+      if crate::font_files::file_install_supported() {
+         font_card = b.push_div(font_card, b.divider());
+         font_card = b.push_div(
+            font_card,
+            b.action_row(
+               "gumicord-font-choose",
+               "Font file",
+               "Install a .ttf, .otf, .ttc, or .otc font. Applies after a restart.",
+               "Choose...",
+               BtnVariant::Secondary,
+               BtnSize::Medium,
+               Action::ChooseFontFile,
+            ),
+         );
+      }
       font_card = b.push_div(font_card, b.divider());
       font_card = b.push_div(
          font_card,

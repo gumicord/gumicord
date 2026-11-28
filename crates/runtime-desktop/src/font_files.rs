@@ -139,8 +139,19 @@ pub fn use_system(family: &str) {
    }
 }
 
-/// Installed system font families by their English name, sorted. Windows only;
-/// empty elsewhere.
+/// Whether installing a font file is supported. Registration uses DirectWrite's
+/// `add_fonts`, so it is Windows-only; other platforms can still pick installed
+/// families through the system-font dropdown.
+#[must_use]
+pub const fn file_install_supported() -> bool {
+   cfg!(windows)
+}
+
+/// Installed system font families by their English name, sorted.
+///
+/// Windows uses DirectWrite (fast, includes per-user and system fonts). Other
+/// platforms scan the standard font directories and read each file's `name`
+/// table, so there is no platform FFI. The result is cached for the process.
 #[must_use]
 pub fn system_families() -> Vec<String> {
    #[cfg(windows)]
@@ -149,7 +160,74 @@ pub fn system_families() -> Vec<String> {
    }
    #[cfg(not(windows))]
    {
-      Vec::new()
+      static CACHE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+      CACHE.get_or_init(scan_font_dirs).clone()
+   }
+}
+
+/// The standard font directories for this platform.
+#[cfg(not(windows))]
+fn font_dirs() -> Vec<PathBuf> {
+   let mut dirs = Vec::new();
+   #[cfg(target_os = "linux")]
+   {
+      dirs.push(PathBuf::from("/usr/share/fonts"));
+      dirs.push(PathBuf::from("/usr/local/share/fonts"));
+      if let Some(home) = std::env::var_os("HOME") {
+         let home = PathBuf::from(home);
+         dirs.push(home.join(".fonts"));
+         dirs.push(home.join(".local/share/fonts"));
+      }
+   }
+   #[cfg(target_os = "macos")]
+   {
+      dirs.push(PathBuf::from("/System/Library/Fonts"));
+      dirs.push(PathBuf::from("/Library/Fonts"));
+      if let Some(home) = std::env::var_os("HOME") {
+         dirs.push(PathBuf::from(home).join("Library/Fonts"));
+      }
+   }
+   dirs
+}
+
+/// Every family name found under the platform's font directories.
+#[cfg(not(windows))]
+fn scan_font_dirs() -> Vec<String> {
+   let mut out = Vec::new();
+   for dir in font_dirs() {
+      collect_families(&dir, &mut out);
+   }
+   out.retain(|name| !name.trim().is_empty());
+   out.sort_by_key(|name| name.to_lowercase());
+   out.dedup();
+   out
+}
+
+#[cfg(not(windows))]
+fn collect_families(dir: &Path, out: &mut Vec<String>) {
+   let Ok(entries) = fs::read_dir(dir) else {
+      return;
+   };
+   for entry in entries.flatten() {
+      let path = entry.path();
+      if path.is_dir() {
+         collect_families(&path, out);
+         continue;
+      }
+      let is_font = path
+         .extension()
+         .and_then(|ext| ext.to_str())
+         .is_some_and(|ext| EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()));
+      if !is_font {
+         continue;
+      }
+      // Read at most MAX_BYTES; a font's name table is near the start.
+      if let Ok(bytes) = fs::read(&path)
+         && bytes.len() as u64 <= MAX_BYTES
+         && let Ok(family) = family_of(&bytes)
+      {
+         out.push(family);
+      }
    }
 }
 
