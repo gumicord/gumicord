@@ -512,12 +512,12 @@ unsafe extern "C" fn button_callback(
                };
                match phoenix_runtime::install_file(&file_name, bytes) {
                   Ok(installed) => {
-                     log::info!("sunbird settings: {installed} from {file_name}");
+                     log::info!("gumicord settings: {installed} from {file_name}");
                      phoenix_ui_desktop::toast(&installed.to_string());
                      crate::modal::force_redraw();
                   },
                   Err(err) => {
-                     log::warn!("sunbird settings: install file {file_name}: {err}");
+                     log::warn!("gumicord settings: install file {file_name}: {err}");
                      phoenix_ui_desktop::toast(&format!("Install failed: {err}"));
                   },
                }
@@ -525,7 +525,7 @@ unsafe extern "C" fn button_callback(
          },
          Action::UninstallPlugin(name) => {
             if let Err(err) = phoenix_runtime::uninstall(&name) {
-               log::warn!("sunbird settings: uninstall {name}: {err}");
+               log::warn!("gumicord settings: uninstall {name}: {err}");
             }
          },
          Action::PressButton { plugin, key } => phoenix_runtime::press(&plugin, &key),
@@ -533,11 +533,11 @@ unsafe extern "C" fn button_callback(
             std::thread::spawn(move || {
                match update::install_listed(&name) {
                   Ok(installed) => {
-                     log::info!("sunbird settings: {installed}");
+                     log::info!("gumicord settings: {installed}");
                      phoenix_ui_desktop::toast(&installed.to_string());
                   },
                   Err(err) => {
-                     log::warn!("sunbird settings: install {name}: {err}");
+                     log::warn!("gumicord settings: install {name}: {err}");
                      phoenix_ui_desktop::toast(&format!("Install failed: {err}"));
                   },
                }
@@ -1536,7 +1536,7 @@ pub fn append_pieces(div: *mut c_void, pieces: &[Piece], lead: f32) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Sunbird Categorized Native GPUI Settings Page
+// GumiCord Categorized Native GPUI Settings Page
 // ---------------------------------------------------------------------------
 
 const DESKTOP_FULL: &[&str] = &[
@@ -1604,8 +1604,8 @@ impl DesktopCompat {
    }
 }
 
-/// Renders the categorized native Sunbird Settings page into `sret`.
-pub fn render_sunbird_page(sret: *mut RawAnyElement) -> bool {
+/// Renders the categorized native GumiCord Settings page into `sret`.
+pub fn render_gumicord_page(sret: *mut RawAnyElement) -> bool {
    let Some(sym) = SYMBOLS.get() else {
       return false;
    };
@@ -1640,7 +1640,7 @@ pub fn render_sunbird_page(sret: *mut RawAnyElement) -> bool {
       plugins.len(),
       phoenix_ui_desktop::DEVTOOLS_SHORTCUT,
    );
-   root = b.push_div(root, b.text_block("Sunbird", &summary));
+   root = b.push_div(root, b.text_block("GumiCord", &summary));
 
    let variant_for = |t: Tab| {
       if tab == t {
@@ -1652,7 +1652,7 @@ pub fn render_sunbird_page(sret: *mut RawAnyElement) -> bool {
    let mut tab_bar = b.h_row(8.0, false);
    tab_bar = b.push_button(
       tab_bar,
-      "sunbird-tab-plugins",
+      "gumicord-tab-plugins",
       &format!("Plugins ({})", plugins.len()),
       variant_for(Tab::Plugins),
       BtnSize::Small,
@@ -1660,7 +1660,7 @@ pub fn render_sunbird_page(sret: *mut RawAnyElement) -> bool {
    );
    tab_bar = b.push_button(
       tab_bar,
-      "sunbird-tab-catalog",
+      "gumicord-tab-catalog",
       "Plugin Catalog",
       variant_for(Tab::Catalog),
       BtnSize::Small,
@@ -1668,7 +1668,7 @@ pub fn render_sunbird_page(sret: *mut RawAnyElement) -> bool {
    );
    tab_bar = b.push_button(
       tab_bar,
-      "sunbird-tab-general",
+      "gumicord-tab-general",
       "General & Updates",
       variant_for(Tab::General),
       BtnSize::Small,
@@ -1730,7 +1730,7 @@ fn render_plugins_tab(
    let mut left_pills = b.h_row(6.0, false);
    left_pills = b.push_button(
       left_pills,
-      "sunbird-filter-all",
+      "gumicord-filter-all",
       &format!("All ({})", plugins.len()),
       filt_var(PluginFilter::All),
       BtnSize::Small,
@@ -1738,7 +1738,7 @@ fn render_plugins_tab(
    );
    left_pills = b.push_button(
       left_pills,
-      "sunbird-filter-enabled",
+      "gumicord-filter-enabled",
       &format!("Enabled ({enabled_count})"),
       filt_var(PluginFilter::Enabled),
       BtnSize::Small,
@@ -1746,7 +1746,7 @@ fn render_plugins_tab(
    );
    left_pills = b.push_button(
       left_pills,
-      "sunbird-filter-disabled",
+      "gumicord-filter-disabled",
       &format!("Disabled ({disabled_count})"),
       filt_var(PluginFilter::Disabled),
       BtnSize::Small,
@@ -1756,7 +1756,7 @@ fn render_plugins_tab(
    let mut right_actions = b.h_row(6.0, false);
    right_actions = b.push_button(
       right_actions,
-      "sunbird-toolbar-install-url",
+      "gumicord-toolbar-install-url",
       "+ URL",
       BtnVariant::Primary,
       BtnSize::Small,
@@ -1764,7 +1764,7 @@ fn render_plugins_tab(
    );
    right_actions = b.push_button(
       right_actions,
-      "sunbird-toolbar-install-file",
+      "gumicord-toolbar-install-file",
       "+ File...",
       BtnVariant::Secondary,
       BtnSize::Small,
@@ -1772,7 +1772,7 @@ fn render_plugins_tab(
    );
    right_actions = b.push_button(
       right_actions,
-      "sunbird-toolbar-reload-all",
+      "gumicord-toolbar-reload-all",
       "Reload All",
       BtnVariant::Secondary,
       BtnSize::Small,
@@ -1855,7 +1855,7 @@ fn render_plugins_tab(
       card = b.push_div(
          card,
          b.switch_row(
-            &format!("sunbird-plugin-{}", plugin.name),
+            &format!("gumicord-plugin-{}", plugin.name),
             &title,
             (!desc.is_empty()).then_some(desc.as_str()),
             plugin.state.is_on(),
@@ -1873,7 +1873,7 @@ fn render_plugins_tab(
          };
          buttons = b.push_button(
             buttons,
-            &format!("sunbird-expand-{}", plugin.name),
+            &format!("gumicord-expand-{}", plugin.name),
             &lbl,
             if is_open {
                BtnVariant::Primary
@@ -1886,7 +1886,7 @@ fn render_plugins_tab(
       }
       buttons = b.push_button(
          buttons,
-         &format!("sunbird-edit-{}", plugin.name),
+         &format!("gumicord-edit-{}", plugin.name),
          "Edit Code",
          BtnVariant::Secondary,
          BtnSize::Small,
@@ -1895,7 +1895,7 @@ fn render_plugins_tab(
       if plugin.state.is_on() && plugin.installed {
          buttons = b.push_button(
             buttons,
-            &format!("sunbird-reload-{}", plugin.name),
+            &format!("gumicord-reload-{}", plugin.name),
             "Reload",
             BtnVariant::Secondary,
             BtnSize::Small,
@@ -1905,7 +1905,7 @@ fn render_plugins_tab(
       if !plugin.state.is_on() && plugin.installed {
          buttons = b.push_button(
             buttons,
-            &format!("sunbird-remove-{}", plugin.name),
+            &format!("gumicord-remove-{}", plugin.name),
             "Remove",
             BtnVariant::Critical,
             BtnSize::Small,
@@ -1926,7 +1926,7 @@ fn render_plugins_tab(
          card = b.push_div(card, b.divider());
          let mut drawer = b.card(10.0, 12.0, 6.0, 0.14);
          for setting in &plugin.settings {
-            let sid = format!("sunbird-set-{}-{}", plugin.name, setting.key);
+            let sid = format!("gumicord-set-{}-{}", plugin.name, setting.key);
             let sdesc = setting.description.as_deref().unwrap_or("");
             // A text, number or secret setting: its value, and Edit for an
             // input.
@@ -2102,7 +2102,7 @@ fn render_catalog_group(
    section = b.push_div(
       section,
       b.action_row(
-         &format!("sunbird-cat-group-{}", group as u8),
+         &format!("gumicord-cat-group-{}", group as u8),
          title,
          subtitle,
          &btn_lbl,
@@ -2125,7 +2125,7 @@ fn render_catalog_group(
          row_card = b.push_div(
             row_card,
             b.action_row(
-               &format!("sunbird-cat-{}", item.name),
+               &format!("gumicord-cat-{}", item.name),
                &item.name,
                &sub,
                if is_installed { "Reinstall" } else { "Install" },
@@ -2163,9 +2163,9 @@ fn render_catalog_tab(
    root = b.push_div(
       root,
       b.action_row(
-         "sunbird-catalog-refresh",
+         "gumicord-catalog-refresh",
          "Official Plugin Catalog",
-         "Install plugins directly from assets.sunbird.tools.",
+         "Install plugins directly from assets.gumicord.dev.",
          "Refresh",
          BtnVariant::Secondary,
          BtnSize::Small,
@@ -2182,7 +2182,7 @@ fn render_catalog_tab(
             box_div,
             b.text_block(
                "Fetching catalog...",
-               "Loading official plugins from assets.sunbird.tools.",
+               "Loading official plugins from assets.gumicord.dev.",
             ),
          );
          root = b.push_div(root, box_div);
@@ -2193,7 +2193,7 @@ fn render_catalog_tab(
             box_div,
             b.text_block(
                "Fetching catalog...",
-               "Loading official plugins from assets.sunbird.tools.",
+               "Loading official plugins from assets.gumicord.dev.",
             ),
          );
          root = b.push_div(root, box_div);
@@ -2203,7 +2203,7 @@ fn render_catalog_tab(
          box_div = b.push_div(
             box_div,
             b.action_row(
-               "sunbird-catalog-retry",
+               "gumicord-catalog-retry",
                "Could not reach catalog",
                &err,
                "Retry",
@@ -2274,7 +2274,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    dev_card = b.push_div(
       dev_card,
       b.switch_row(
-         "sunbird-staff-unlock",
+         "gumicord-staff-unlock",
          "Staff Unlock",
          Some("Unlock Discord staff-only settings, experiments, and internal developer menus."),
          phoenix_runtime::staff_enabled(),
@@ -2285,7 +2285,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    dev_card = b.push_div(
       dev_card,
       b.action_row(
-         "sunbird-open-devtools",
+         "gumicord-open-devtools",
          "Runtime Console & DevTools",
          &format!(
             "Evaluate JavaScript in QuickJS and view live runtime logs ({}).",
@@ -2301,7 +2301,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    dev_card = b.push_div(
       dev_card,
       b.action_row(
-         "sunbird-reload-all",
+         "gumicord-reload-all",
          "Reload All Plugins",
          "Re-evaluate every currently enabled plugin without restarting Discord.",
          "Reload All",
@@ -2312,15 +2312,15 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    );
    root = b.push_div(root, dev_card);
 
-   // Card 2: how the launcher starts Sunbird (`launcher.conf`)
+   // Card 2: how the launcher starts GumiCord (`launcher.conf`)
    let config = crate::config::load();
    let mut start_card = b.card(12.0, 16.0, 8.0, 0.20);
    start_card = b.push_div(
       start_card,
       b.switch_row(
-         "sunbird-auto-start",
-         "Start Sunbird on login",
-         Some("Open Discord with Sunbird when you sign in to your computer."),
+         "gumicord-auto-start",
+         "Start GumiCord on login",
+         Some("Open Discord with GumiCord when you sign in to your computer."),
          config.auto_start,
          Action::ToggleAutoStart,
       ),
@@ -2329,9 +2329,9 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    start_card = b.push_div(
       start_card,
       b.switch_row(
-         "sunbird-auto-update",
-         "Auto-update Sunbird on launch",
-         Some("Download the newest Sunbird loader each time the launcher starts Discord."),
+         "gumicord-auto-update",
+         "Auto-update GumiCord on launch",
+         Some("Download the newest GumiCord loader each time the launcher starts Discord."),
          config.auto_update,
          Action::ToggleAutoUpdate,
       ),
@@ -2350,7 +2350,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
             "Patch Health",
             &format!(
                "Some features did not hook on this Discord build and are off: {names}. The rest \
-                of Sunbird works."
+                of GumiCord works."
             ),
          ),
       );
@@ -2364,8 +2364,8 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    upd_card = b.push_div(
       upd_card,
       b.action_row(
-         "sunbird-updates",
-         "Sunbird Updates",
+         "gumicord-updates",
+         "GumiCord Updates",
          &upd_desc,
          upd_btn,
          upd_var,
@@ -2391,7 +2391,7 @@ fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
          let desc = match &found.loader {
             Some(version) => {
                format!(
-                  "Plugin updates ready: {} · Sunbird {version} available (restart to update)",
+                  "Plugin updates ready: {} · GumiCord {version} available (restart to update)",
                   found.plugins.join(", ")
                )
             },
@@ -2406,7 +2406,7 @@ fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
       }
       if let Some(version) = found.loader {
          return (
-            format!("Sunbird {version} is available — restart Sunbird to update."),
+            format!("GumiCord {version} is available — restart GumiCord to update."),
             "Check for Updates",
             BtnVariant::Secondary,
             Action::CheckUpdates,
@@ -2414,7 +2414,7 @@ fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
       }
    }
    (
-      status.unwrap_or_else(|| format!("Sunbird {} is up to date.", update::VERSION)),
+      status.unwrap_or_else(|| format!("GumiCord {} is up to date.", update::VERSION)),
       "Check for Updates",
       BtnVariant::Secondary,
       Action::CheckUpdates,

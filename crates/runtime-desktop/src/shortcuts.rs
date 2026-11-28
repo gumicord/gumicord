@@ -50,7 +50,7 @@ fn worker() -> &'static mpsc::Sender<Shortcut> {
    WORKER.get_or_init(|| {
       let (tx, rx) = mpsc::channel::<Shortcut>();
       let _ = std::thread::Builder::new()
-         .name("sunbird-shortcuts".to_owned())
+         .name("gumicord-shortcuts".to_owned())
          .spawn(move || {
             while let Ok(shortcut) = rx.recv() {
                if let Some(engine) = phoenix_runtime::engine() {

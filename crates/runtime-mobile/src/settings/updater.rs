@@ -1,4 +1,4 @@
-//! The Discord update page: what the update brings and what Sunbird checked,
+//! The Discord update page: what the update brings and what GumiCord checked,
 //! then the overall progress over a list of steps that grows as each starts,
 //! each with its own bar as on the site's patcher, and the failure or the
 //! hand-off to Android's installer.
@@ -115,9 +115,9 @@ fn offer(build: &Build, installed: &str) -> Tree {
          chip("Login kept"),
       ]),
       column(10.0, vec![
-         label("What Sunbird checked", 13.0, 700, Color::Muted.argb()),
+         label("What GumiCord checked", 13.0, 700, Color::Muted.argb()),
          check("Discord's own signature on every file"),
-         check("Sunbird's patches and plugin hooks fit this build"),
+         check("GumiCord's patches and plugin hooks fit this build"),
          check("Each download matches before it installs"),
       ]),
       button(

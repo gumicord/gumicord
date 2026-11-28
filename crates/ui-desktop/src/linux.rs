@@ -39,8 +39,8 @@ try:
 except (ValueError, ImportError):
     gi.require_version("AppIndicator3", "0.1")
     from gi.repository import AppIndicator3 as AI
-tray = AI.Indicator.new("sunbird", sys.argv[1], AI.IndicatorCategory.APPLICATION_STATUS)
-tray.set_title("Sunbird")
+tray = AI.Indicator.new("gumicord", sys.argv[1], AI.IndicatorCategory.APPLICATION_STATUS)
+tray.set_title("GumiCord")
 menu = Gtk.Menu()
 for at, label in enumerate(sys.argv[2:]):
     item = Gtk.MenuItem(label=label) if label else Gtk.SeparatorMenuItem()
@@ -79,7 +79,7 @@ fn spawn_reaped(command: &mut Command) -> Result<(), Error> {
       }
    })?;
    let _ = thread::Builder::new()
-      .name("sunbird-reap".to_owned())
+      .name("gumicord-reap".to_owned())
       .spawn(move || child.wait());
    Ok(())
 }
@@ -104,13 +104,13 @@ fn data_home() -> Option<PathBuf> {
       .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
 }
 
-/// `$XDG_CONFIG_HOME/autostart/sunbird.desktop`, or under `~/.config`.
+/// `$XDG_CONFIG_HOME/autostart/gumicord.desktop`, or under `~/.config`.
 fn autostart_entry() -> Option<PathBuf> {
    env::var_os("XDG_CONFIG_HOME")
       .filter(|dir| !dir.is_empty())
       .map(PathBuf::from)
       .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-      .map(|config| config.join("autostart/sunbird.desktop"))
+      .map(|config| config.join("autostart/gumicord.desktop"))
 }
 
 const fn platform(message: String) -> Error {
@@ -132,7 +132,7 @@ impl DesktopHost for Host {
       .or_else(|| dialog("kdialog", &["--title", title, "--sorry", body]));
       if shown.is_none() {
          let _ = dialog("notify-send", &[
-            "--app-name=Sunbird",
+            "--app-name=GumiCord",
             "--urgency=critical",
             "--",
             title,
@@ -155,7 +155,7 @@ impl DesktopHost for Host {
    }
 
    fn launcher() -> Option<PathBuf> {
-      let launcher = data_home()?.join("sunbird/sunbird");
+      let launcher = data_home()?.join("gumicord/gumicord");
       launcher.is_file().then_some(launcher)
    }
 
@@ -170,12 +170,12 @@ impl DesktopHost for Host {
          };
       }
       let launcher = Self::launcher()
-         .ok_or_else(|| platform("the Sunbird launcher is not installed".to_owned()))?;
-      // `sunbird-linux.sh` refuses homes with spaces or quotes, so the path
+         .ok_or_else(|| platform("the GumiCord launcher is not installed".to_owned()))?;
+      // `gumicord-linux.sh` refuses homes with spaces or quotes, so the path
       // needs no escaping inside the quotes.
       let text = format!(
-         "[Desktop Entry]\nType=Application\nName=Sunbird\nComment=Discord with \
-          Sunbird\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+         "[Desktop Entry]\nType=Application\nName=GumiCord\nComment=Discord with \
+          GumiCord\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
          launcher.display()
       );
       if let Some(dir) = entry.parent() {
@@ -212,14 +212,14 @@ impl DesktopHost for Host {
       let mut zenity = Command::new("zenity");
       zenity.args([
          "--file-selection",
-         "--title=Install Sunbird Plugin (.js)",
+         "--title=Install GumiCord Plugin (.js)",
          "--file-filter=JavaScript Plugins | *.js",
          "--file-filter=All Files | *",
       ]);
       let mut kdialog = Command::new("kdialog");
       kdialog.args([
          "--title",
-         "Install Sunbird Plugin (.js)",
+         "Install GumiCord Plugin (.js)",
          "--getopenfilename",
          ".",
          "*.js|JavaScript Plugins",
@@ -235,7 +235,7 @@ impl DesktopHost for Host {
 
    fn notify(title: &str, body: &str) {
       let mut send = Command::new("notify-send");
-      send.args(["--app-name=Sunbird", "--", title, body]);
+      send.args(["--app-name=GumiCord", "--", title, body]);
       if let Err(err) = spawn_reaped(&mut send) {
          log::debug!("notify: {err}");
       }
@@ -245,7 +245,7 @@ impl DesktopHost for Host {
       static STARTED: Once = Once::new();
       STARTED.call_once(|| {
          if let Err(err) = start_indicator() {
-            log::info!("tray: {err}, press Ctrl+Shift+I in Discord for Sunbird DevTools");
+            log::info!("tray: {err}, press Ctrl+Shift+I in Discord for GumiCord DevTools");
          }
       });
    }
@@ -290,7 +290,7 @@ fn start_indicator() -> Result<(), Error> {
       });
    };
    thread::Builder::new()
-      .name("sunbird-tray".to_owned())
+      .name("gumicord-tray".to_owned())
       .spawn(move || {
          for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(action) = line
@@ -306,7 +306,7 @@ fn start_indicator() -> Result<(), Error> {
          if child.wait().is_ok_and(|status| !status.success()) {
             log::info!(
                "tray: needs python3 with GTK 3 and AppIndicator bindings; press Ctrl+Shift+I in \
-                Discord for Sunbird DevTools"
+                Discord for GumiCord DevTools"
             );
          }
       })

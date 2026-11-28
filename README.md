@@ -1,54 +1,54 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/sunbird-dark.svg">
-  <img src=".github/assets/sunbird-light.svg" width="88" alt="">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/gumicord-dark.svg">
+  <img src=".github/assets/gumicord-light.svg" width="88" alt="">
 </picture>
 
-# Sunbird
+# GumiCord
 
 A client modification and plugin platform for Discord Phoenix.
 
-[sunbird.tools](https://sunbird.tools/) · [Discord](https://discord.gg/jEmw3bC2m7) · [Plugin API](crates/runtime/phoenix.d.ts) · [License](LICENSE)
+[gumicord.dev](https://gumicord.dev/) · [Discord](https://discord.gg/jEmw3bC2m7) · [Plugin API](crates/runtime/phoenix.d.ts) · [License](LICENSE)
 
 </div>
 
-Sunbird is a client modification for Discord Phoenix, Discord's native Rust client. If you know Vencord or BetterDiscord, it is the same idea for Phoenix: plugins, quality-of-life changes, custom UI, and themes, managed from settings inside the client. Underneath is a sandboxed TypeScript runtime with its own typed plugin API.
+GumiCord is a client modification for Discord Phoenix, Discord's native Rust client. If you know Vencord or BetterDiscord, it is the same idea for Phoenix: plugins, quality-of-life changes, custom UI, and themes, managed from settings inside the client. Underneath is a sandboxed TypeScript runtime with its own typed plugin API.
 
-Sunbird runs on Android, iOS, Windows, Linux, and macOS (Apple silicon). No root or Xposed is needed, and on desktop Discord's own files stay untouched, so a Discord update does not undo the mod.
+GumiCord runs on Android, iOS, Windows, Linux, and macOS (Apple silicon). No root or Xposed is needed, and on desktop Discord's own files stay untouched, so a Discord update does not undo the mod.
 
-Phoenix is still an unreleased alpha, so today's installers also deal with its access gate and fast-changing builds. That is pre-release plumbing around the mod, not the point of Sunbird. Alpha bugs and missing Phoenix features are not Sunbird bugs, and they are not worth reporting to Discord.
+Phoenix is still an unreleased alpha, so today's installers also deal with its access gate and fast-changing builds. That is pre-release plumbing around the mod, not the point of GumiCord. Alpha bugs and missing Phoenix features are not GumiCord bugs, and they are not worth reporting to Discord.
 
 ## Install
 
-Open [sunbird.tools](https://sunbird.tools/) and pick your platform. The install method differs because Phoenix is packaged differently on each one:
+Open [gumicord.dev](https://gumicord.dev/) and pick your platform. The install method differs because Phoenix is packaged differently on each one:
 
-- **Android (9+, arm64 and armv7):** the site builds a ready-to-install Sunbird APK in your browser, either as `com.discord` or side by side as `com.discord.phoenix`, with the plugins you pick (and, if you want them, custom plugins or a Frida gadget).
-- **iOS:** the site prepares a Sunbird IPA from a decrypted Discord IPA in your browser, ready to sideload with a tool such as AltStore or Sideloadly.
-- **Windows (x86-64):** run `SunbirdSetup.exe` from the site. It installs the Sunbird launcher, which starts Discord with the mod loaded and updates itself on every launch. It also adds a no-plugin fallback shortcut for Discord builds Sunbird has not caught up with yet.
-- **Linux (x86-64):** run the command below. It installs the Sunbird launcher and app menu entry, plus the same no-plugin fallback.
-
-  ```sh
-  curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh
-  ```
-
-- **macOS (Apple silicon):** run the command below. It installs a separate Sunbird app that starts a re-signed copy of Discord Phoenix with the mod loaded, keeps the copy and loader up to date, and leaves Discord's own app untouched. The copy may ask you to sign in once.
+- **Android (9+, arm64 and armv7):** the site builds a ready-to-install GumiCord APK in your browser, either as `com.discord` or side by side as `com.discord.phoenix`, with the plugins you pick (and, if you want them, custom plugins or a Frida gadget).
+- **iOS:** the site prepares a GumiCord IPA from a decrypted Discord IPA in your browser, ready to sideload with a tool such as AltStore or Sideloadly.
+- **Windows (x86-64):** run `GumiCordSetup.exe` from the site. It installs the GumiCord launcher, which starts Discord with the mod loaded and updates itself on every launch. It also adds a no-plugin fallback shortcut for Discord builds GumiCord has not caught up with yet.
+- **Linux (x86-64):** run the command below. It installs the GumiCord launcher and app menu entry, plus the same no-plugin fallback.
 
   ```sh
-  curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh
+  curl -fsSL https://assets.gumicord.dev/plugins/gumicord-linux.sh | sh
   ```
 
-After installing, open Discord through Sunbird and go to Settings → Sunbird. There you can toggle plugins, change their settings, install plugins from a URL or a file, edit their code, and open the JavaScript console. On desktop, `Ctrl+Shift+I` opens DevTools (`Cmd+Shift+I` on macOS).
+- **macOS (Apple silicon):** run the command below. It installs a separate GumiCord app that starts a re-signed copy of Discord Phoenix with the mod loaded, keeps the copy and loader up to date, and leaves Discord's own app untouched. The copy may ask you to sign in once.
 
-Like other client mods, Sunbird hooks client internals, and Phoenix is moving quickly while it is in alpha. If a new Discord build misbehaves, turn plugins off. On Windows and Linux, the no-plugin fallback starts Phoenix without the runtime until Sunbird catches up.
+  ```sh
+  curl -fsSL https://assets.gumicord.dev/plugins/gumicord-macos.sh | sh
+  ```
 
-Desktop launchers check for a newer loader before they start Discord, and plugin updates are handled in Settings. To remove Sunbird on Windows, run `%LOCALAPPDATA%\Sunbird\sunbird.exe --uninstall`. On Linux or macOS, run the install command for your platform with `sh -s -- --uninstall` at the end. On mobile, remove the Sunbird app as you would any other app.
+After installing, open Discord through GumiCord and go to Settings → GumiCord. There you can toggle plugins, change their settings, install plugins from a URL or a file, edit their code, and open the JavaScript console. On desktop, `Ctrl+Shift+I` opens DevTools (`Cmd+Shift+I` on macOS).
+
+Like other client mods, GumiCord hooks client internals, and Phoenix is moving quickly while it is in alpha. If a new Discord build misbehaves, turn plugins off. On Windows and Linux, the no-plugin fallback starts Phoenix without the runtime until GumiCord catches up.
+
+Desktop launchers check for a newer loader before they start Discord, and plugin updates are handled in Settings. To remove GumiCord on Windows, run `%LOCALAPPDATA%\GumiCord\gumicord.exe --uninstall`. On Linux or macOS, run the install command for your platform with `sh -s -- --uninstall` at the end. On mobile, remove the GumiCord app as you would any other app.
 
 ## Plugins
 
-Plugins are how Sunbird changes Discord. Each one is a small TypeScript bundle that Sunbird runs in QuickJS with a typed `phoenix` object. A plugin can watch or change events as Discord handles them, add UI inside Discord, keep its own settings and data, and, only with permission, talk to Discord or the web.
+Plugins are how GumiCord changes Discord. Each one is a small TypeScript bundle that GumiCord runs in QuickJS with a typed `phoenix` object. A plugin can watch or change events as Discord handles them, add UI inside Discord, keep its own settings and data, and, only with permission, talk to Discord or the web.
 
-Manage plugins in Settings → Sunbird. You can turn a plugin on or off, open its page to change settings and see what it can reach, edit its code, apply updates, or uninstall it. The catalog installs bundled plugins from [assets.sunbird.tools](https://assets.sunbird.tools/). You can also install a plugin from a local `.js` file or an HTTPS link to one, including a GitHub file or a gist. TypeScript sources need to be bundled to JavaScript first.
+Manage plugins in Settings → GumiCord. You can turn a plugin on or off, open its page to change settings and see what it can reach, edit its code, apply updates, or uninstall it. The catalog installs bundled plugins from [assets.gumicord.dev](https://assets.gumicord.dev/). You can also install a plugin from a local `.js` file or an HTTPS link to one, including a GitHub file or a gist. TypeScript sources need to be bundled to JavaScript first.
 
 The bundled plugins live in [`plugins/`](plugins/). CI bundles them with esbuild ([`web/tools/bundle-plugins.ts`](web/tools/bundle-plugins.ts)) and publishes them to the same site, so installed copies can update in place.
 
@@ -135,11 +135,11 @@ phoenix.hook(phoenix.gateway.messageCreate, {
 });
 ```
 
-The settings appear on the plugin's page in Sunbird Settings. Read them where you use them, as above, because each property returns the user's current choice. Use `phoenix.on(...)` when a plugin only needs to observe an event after Phoenix handles it; use `phoenix.hook(...)` when it needs to change the payload in `before`, drop it by returning `false`, or run in `after` with the result Phoenix saw.
+The settings appear on the plugin's page in GumiCord Settings. Read them where you use them, as above, because each property returns the user's current choice. Use `phoenix.on(...)` when a plugin only needs to observe an event after Phoenix handles it; use `phoenix.hook(...)` when it needs to change the payload in `before`, drop it by returning `false`, or run in `after` with the result Phoenix saw.
 
 ### Plugin files
 
-An installed plugin is one JavaScript file. Sunbird takes its name from the file name, or from the folder for entry files such as `index.js`. The `// @` lines at the top give its description, version, author, and permissions. The example above has no TypeScript-only syntax, so it can be saved as `word-count.js` and installed from a file as written. Other header lines can start a plugin turned off (`// @enabled false`) or name the oldest Sunbird it needs (`// @min-sunbird ...`).
+An installed plugin is one JavaScript file. GumiCord takes its name from the file name, or from the folder for entry files such as `index.js`. The `// @` lines at the top give its description, version, author, and permissions. The example above has no TypeScript-only syntax, so it can be saved as `word-count.js` and installed from a file as written. Other header lines can start a plugin turned off (`// @enabled false`) or name the oldest GumiCord it needs (`// @min-gumicord ...`).
 
 Plugins in this repository are written in TypeScript instead:
 
@@ -160,7 +160,7 @@ export default {
 } satisfies Phoenix.Manifest;
 ```
 
-Run `node web/tools/bundle-plugins.ts --out <dir> my-plugin` to bundle one plugin for testing. On Windows, with the local debug shell enabled for the target client, `.\scripts\dev.ps1 -HotReload my-plugin` bundles it and reloads it through that shell. Leave that shell off outside development, because it can run code with your Discord session. For ordinary debugging, `phoenix.log` writes to the Console in Sunbird Settings.
+Run `node web/tools/bundle-plugins.ts --out <dir> my-plugin` to bundle one plugin for testing. On Windows, with the local debug shell enabled for the target client, `.\scripts\dev.ps1 -HotReload my-plugin` bundles it and reloads it through that shell. Leave that shell off outside development, because it can run code with your Discord session. For ordinary debugging, `phoenix.log` writes to the Console in GumiCord Settings.
 
 ### The API at a glance
 
@@ -203,16 +203,16 @@ A few notes from the type file are worth knowing before you start:
 
 ## How it works
 
-- **Loader:** [`crates/loader`](crates/loader) builds the native library that starts Sunbird inside Discord: `libplm.so` in the Android APK through a renamed `DT_NEEDED`, a dylib in the iOS app, `phoenix.dll` from the Windows launcher, `libphoenix.so` through `LD_PRELOAD` on Linux, and `libphoenix.dylib` through `DYLD_INSERT_LIBRARIES` in the signed macOS copy.
+- **Loader:** [`crates/loader`](crates/loader) builds the native library that starts GumiCord inside Discord: `libplm.so` in the Android APK through a renamed `DT_NEEDED`, a dylib in the iOS app, `phoenix.dll` from the Windows launcher, `libphoenix.so` through `LD_PRELOAD` on Linux, and `libphoenix.dylib` through `DYLD_INSERT_LIBRARIES` in the signed macOS copy.
 - **Runtime:** [`crates/runtime`](crates/runtime) starts QuickJS, gives each plugin its permission-scoped `phoenix` object, and evaluates the bundled and installed plugin files. The mobile and desktop runtime crates provide the platform settings, UI, and transport pieces behind that API.
-- **Hooks:** gateway events are hooked by walking Phoenix's event registry by name and swapping handler pointers. On mobile, Sunbird works through Phoenix's UI-op bridge, with [sunhook](https://github.com/sunbird-tools/sunhook) inline hooks on Android and vtable swaps on iOS. On desktop it hooks GPUI builders, `libdiscord/crates/http` vtables, and native settings directly.
-- **Pre-release builds:** Phoenix is currently gated and changes often. Sunbird finds the gate and its other targets from strings and code shape rather than fixed offsets, patches the gate in current builds, and ships no-plugin desktop fallbacks for builds it has not caught up with yet.
+- **Hooks:** gateway events are hooked by walking Phoenix's event registry by name and swapping handler pointers. On mobile, GumiCord works through Phoenix's UI-op bridge, with [sunhook](https://github.com/sunbird-tools/sunhook) inline hooks on Android and vtable swaps on iOS. On desktop it hooks GPUI builders, `libdiscord/crates/http` vtables, and native settings directly.
+- **Pre-release builds:** Phoenix is currently gated and changes often. GumiCord finds the gate and its other targets from strings and code shape rather than fixed offsets, patches the gate in current builds, and ships no-plugin desktop fallbacks for builds it has not caught up with yet.
 - **Signing:** Android builds are signed with the key in [`crates/patcher/keys/`](crates/patcher/keys/) using APK Signature Scheme v3, so updates install over each other and you stay signed in.
-- **Updates:** CI publishes loaders and plugin bundles to assets.sunbird.tools with their checksums. Desktop launchers fetch the current loader before launch, and Settings applies plugin updates in place.
+- **Updates:** CI publishes loaders and plugin bundles to assets.gumicord.dev with their checksums. Desktop launchers fetch the current loader before launch, and Settings applies plugin updates in place.
 
 ## Building from source
 
-Most people only need the site above. To build Sunbird itself, start with the layout, then the command for your platform.
+Most people only need the site above. To build GumiCord itself, start with the layout, then the command for your platform.
 
 <details>
 <summary>Repository layout</summary>
@@ -222,8 +222,8 @@ Most people only need the site above. To build Sunbird itself, start with the la
 | `crates/loader` | The library Discord loads (`libplm.so`, `phoenix.dll`, `libphoenix.so`, `libphoenix.dylib`). |
 | `crates/runtime` | The shared QuickJS plugin runtime and the `phoenix` API. |
 | `crates/runtime-mobile` | Android and iOS: the UI-op bridge, Settings pages, and UI patches. |
-| `crates/runtime-desktop` | Desktop: GPUI hooks, HTTP transport hooks, Sunbird pages in User Settings, and the tray. |
-| `crates/inject` | The Windows launcher (`sunbird-windows-x86_64.exe`). |
+| `crates/runtime-desktop` | Desktop: GPUI hooks, HTTP transport hooks, GumiCord pages in User Settings, and the tray. |
+| `crates/inject` | The Windows launcher (`gumicord-windows-x86_64.exe`). |
 | `crates/hook`, `crates/sigs`, `crates/sigscan` | Native hooking, build-independent binary locators, and the `sigscan` CLI. |
 | `crates/ui-mobile`, `crates/wire` | Mobile UI-op and bridge frame codecs. |
 | `crates/ui-desktop` | Desktop host primitives: clipboard, URLs, notifications, tray, and GPUI surface hooks. |
@@ -232,7 +232,7 @@ Most people only need the site above. To build Sunbird itself, start with the la
 | `docs/` | Phoenix schema generated from the documented mobile build. |
 | `plugins/` | Bundled TypeScript plugins. |
 | `scripts/` | Desktop installers and dev build helpers. |
-| `web/` | Assets CI deploys to assets.sunbird.tools. |
+| `web/` | Assets CI deploys to assets.gumicord.dev. |
 | `frida/` | Frida gadget bootstrap. |
 
 </details>
@@ -256,20 +256,20 @@ Most people only need the site above. To build Sunbird itself, start with the la
 - **iOS:** built on macOS with Xcode for `aarch64-apple-ios` (see [`.github/workflows/ios.yml`](.github/workflows/ios.yml)).
 - **Plugins and site assets:** `node web/tools/bundle-plugins.ts` and `nu scripts/site.nu web`.
 
-The site itself lives in [sunbird-tools/site](https://github.com/sunbird-tools/site).
+The site itself lives in [gumicord/site](https://github.com/gumicord/site).
 
 </details>
 
 ## Help and contributing
 
-Questions and bug reports are welcome in [Discord](https://discord.gg/jEmw3bC2m7) and [GitHub Issues](https://github.com/sunbird-tools/sunbird/issues). For a bug report, include your platform, the Sunbird version shown in Settings, the plugin involved if there is one, and what you did before it happened. Logs help, but remove tokens, message content, and anything private first.
+Questions and bug reports are welcome in [Discord](https://discord.gg/jEmw3bC2m7) and [GitHub Issues](https://github.com/gumicord/gumicord/issues). For a bug report, include your platform, the GumiCord version shown in Settings, the plugin involved if there is one, and what you did before it happened. Logs help, but remove tokens, message content, and anything private first.
 
 If you are changing code, read [AGENTS.md](AGENTS.md) first. It is the detailed map of the crates, build and debug workflows, signing and privacy rules, and code style. For Phoenix internals, start with the generated schema in [`docs/phoenix-356207.md`](docs/phoenix-356207.md) before decompiling anything again.
 
 ## Contributors
 
-<a href="https://github.com/sunbird-tools/sunbird/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=sunbird-tools/sunbird" alt="Contributors" />
+<a href="https://github.com/gumicord/gumicord/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=gumicord/gumicord" alt="Contributors" />
 </a>
 
-<sub>Licensed under [EUPL-1.2](LICENSE). Not affiliated with Discord.</sub>
+<sub>GumiCord is a Derivative Work of [Sunbird](https://github.com/sunbird-tools/sunbird), modified on 2026-11-28 (renamed, with its own launcher and update settings). Licensed under [EUPL-1.2](LICENSE). Not affiliated with Discord.</sub>

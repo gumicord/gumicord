@@ -1,5 +1,5 @@
 //! phoenix on Desktop Phoenix: the access gate, the HTTP transport hooks, the
-//! Sunbird pages in User Settings, message accessories, member list
+//! GumiCord pages in User Settings, message accessories, member list
 //! decorations and the tray.
 
 #![cfg(any(
@@ -531,9 +531,9 @@ impl Platform for Desktop {
       let _ = std::fs::create_dir_all(state.plugins_dir());
       // Any local process could reach the shell's `/eval` and the session, so
       // it only listens once DevTools is opened, and only for holders of this
-      // start's token. `SUNBIRD_DEVTOOLS` starts it at launch, for `dev.ps1`.
+      // start's token. `GUMICORD_DEVTOOLS` starts it at launch, for `dev.ps1`.
       remote::require_token(&state.plugins_dir().with_file_name("debug-shell-token"));
-      if std::env::var_os("SUNBIRD_DEVTOOLS").is_some() {
+      if std::env::var_os("GUMICORD_DEVTOOLS").is_some() {
          start_shell();
       }
       phoenix_ui_desktop::start_tray(phoenix_ui_desktop::TrayConfig {
@@ -543,10 +543,10 @@ impl Platform for Desktop {
          on_check_updates: Some(Arc::new(phoenix_runtime::update::check_now)),
       });
       let ready_body = format!(
-         "Open User Settings -> Sunbird, or press {} for DevTools",
+         "Open User Settings -> GumiCord, or press {} for DevTools",
          phoenix_ui_desktop::DEVTOOLS_SHORTCUT
       );
-      phoenix_ui_desktop::notify("Sunbird ready", Some(&ready_body));
+      phoenix_ui_desktop::notify("GumiCord ready", Some(&ready_body));
       std::thread::spawn(discord_version::check);
       let config = config::load();
       if config.auto_update {
@@ -575,17 +575,17 @@ impl Platform for Desktop {
          Notice::UpdateAvailable(update) => {
             let mut parts = Vec::new();
             if let Some(version) = &update.loader {
-               parts.push(format!("Sunbird {version} (restart to update)"));
+               parts.push(format!("GumiCord {version} (restart to update)"));
             }
             if !update.plugins.is_empty() {
                parts.push(format!("plugins: {}", update.plugins.join(", ")));
             }
             let body = if parts.is_empty() {
-               "Open Settings -> Sunbird".to_owned()
+               "Open Settings -> GumiCord".to_owned()
             } else {
                parts.join(" · ")
             };
-            phoenix_ui_desktop::notify("Sunbird update available", Some(&body));
+            phoenix_ui_desktop::notify("GumiCord update available", Some(&body));
          },
          Notice::PluginsUpdated(names) if !names.is_empty() => {
             let body = format!("Reloaded: {}", names.join(", "));
@@ -701,7 +701,7 @@ fn dialog(body: &[u8], sheet: bool) -> remote::Reply {
          },
       );
    }
-   let title = request.title.unwrap_or_else(|| "Sunbird".to_owned());
+   let title = request.title.unwrap_or_else(|| "GumiCord".to_owned());
    let index = modal::ask(title, content, options, Duration::from_secs(120));
    remote::ok_json(&DialogAnswer { index })
 }
@@ -724,7 +724,7 @@ fn macos_loader_path() -> Option<PathBuf> {
       .to_str()
       .ok()?;
    let path = PathBuf::from(path);
-   // `sunbird-macos.sh` writes `version` beside the dylib it installs, and a
+   // `gumicord-macos.sh` writes `version` beside the dylib it installs, and a
    // dev build injected from `target/` has none, so updates leave it alone.
    (path.is_file() && path.with_file_name("version").is_file()).then_some(path)
 }
@@ -737,15 +737,15 @@ fn update_macos_loader(
 ) -> Result<String, String> {
    use phoenix_runtime::update;
 
-   slot.step(format!("Downloading Sunbird {version}..."));
+   slot.step(format!("Downloading GumiCord {version}..."));
    recovery::install_loader(version, update)?;
    let failed_plugins = update::stage_plugins(version, update);
    Ok(if failed_plugins.is_empty() {
-      format!("Updated to Sunbird {version}. Restart Sunbird to apply.")
+      format!("Updated to GumiCord {version}. Restart GumiCord to apply.")
    } else {
       format!(
-         "Updated loader to Sunbird {version}, but failed to stage {} plugin(s) ({}). Restart \
-          Sunbird to apply.",
+         "Updated loader to GumiCord {version}, but failed to stage {} plugin(s) ({}). Restart \
+          GumiCord to apply.",
          failed_plugins.len(),
          failed_plugins.join("; ")
       )

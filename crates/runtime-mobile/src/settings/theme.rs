@@ -84,7 +84,7 @@ fn light() -> bool {
    THEME.load(Ordering::Relaxed) == LIGHT
 }
 
-/// The text colors Sunbird draws its pages with.
+/// The text colors GumiCord draws its pages with.
 #[derive(Clone, Copy)]
 pub enum Color {
    Text,

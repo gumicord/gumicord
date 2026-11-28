@@ -303,8 +303,8 @@ fn os_err(context: &str) -> Error {
    }
 }
 
-/// Builds a crisp 32×32 ARGB Sunbird amber emblem icon for the system tray.
-unsafe fn create_sunbird_icon() -> *mut c_void {
+/// Builds a crisp 32×32 ARGB GumiCord amber emblem icon for the system tray.
+unsafe fn create_gumicord_icon() -> *mut c_void {
    const SIZE: i32 = 32;
    #[expect(
       clippy::cast_possible_truncation,
@@ -348,7 +348,7 @@ unsafe fn create_sunbird_icon() -> *mut c_void {
             let pixel = if dist <= 5.5 {
                0xFFFF_F3B0 // warm bright core (BGRA: 0xAARRGGBB in little-endian u32)
             } else if dist <= 12.5 {
-               0xFFF5_9E0B // Sunbird amber
+               0xFFF5_9E0B // GumiCord amber
             } else if dist <= 14.5 {
                0xFF1E_1F22 // dark Discord surface border
             } else {
@@ -415,7 +415,7 @@ unsafe fn add_tray_icon(hwnd: *mut c_void, icon: *mut c_void) -> bool {
    let mut nid = empty_nid(hwnd);
    nid.u_flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
    nid.h_icon = icon;
-   fill_wide(&mut nid.sz_tip, "Sunbird — Click for DevTools");
+   fill_wide(&mut nid.sz_tip, "GumiCord — Click for DevTools");
    // SAFETY: `hwnd` and `icon` are live Win32 handles on the tray thread.
    unsafe { Shell_NotifyIconW(NIM_ADD, &raw mut nid) != 0 }
 }
@@ -430,13 +430,13 @@ fn start_tray() {
       *state = Tray::Starting(std::mem::take(pending));
    }
    let _ = thread::Builder::new()
-      .name("sunbird-tray".to_owned())
+      .name("gumicord-tray".to_owned())
       .spawn(run_tray_loop);
 }
 
 fn run_tray_loop() {
-   let class_name = wide("SunbirdTrayWindow");
-   let title = wide("Sunbird");
+   let class_name = wide("GumiCordTrayWindow");
+   let title = wide("GumiCord");
    let taskbar_msg_name = wide("TaskbarCreated");
    // SAFETY: Win32 hidden message window, hotkey, and tray registration on
    // dedicated thread.
@@ -488,7 +488,7 @@ fn run_tray_loop() {
          return;
       }
 
-      let icon = create_sunbird_icon();
+      let icon = create_gumicord_icon();
       if !add_tray_icon(hwnd, icon) {
          log::warn!("tray: Shell_NotifyIconW(NIM_ADD) failed");
          *tray() = Tray::Gone;
@@ -728,7 +728,7 @@ fn pick_js_path() -> Option<PathBuf> {
    let filter: Vec<u16> = "JavaScript Plugins (*.js)\0*.js\0All Files (*.*)\0*.*\0\0"
       .encode_utf16()
       .collect();
-   let title = wide("Install Sunbird Plugin (.js)");
+   let title = wide("Install GumiCord Plugin (.js)");
    let def_ext = wide("js");
    #[expect(
       clippy::cast_possible_truncation,
@@ -797,7 +797,7 @@ const KEY_SET_VALUE: u32 = 0x0002;
 const REG_SZ: u32 = 1;
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "Sunbird";
+const RUN_VALUE: &str = "GumiCord";
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
@@ -824,21 +824,21 @@ unsafe extern "system" {
    fn RegCloseKey(key: isize) -> i32;
 }
 
-/// `%LOCALAPPDATA%\Sunbird\sunbird.exe`, or the launcher that started this
-/// Discord when it is an installed `sunbird.exe`.
+/// `%LOCALAPPDATA%\GumiCord\gumicord.exe`, or the launcher that started this
+/// Discord when it is an installed `gumicord.exe`.
 fn launcher() -> Option<PathBuf> {
-   let started = std::env::var_os("SUNBIRD_RESTART_EXE")
+   let started = std::env::var_os("GUMICORD_RESTART_EXE")
       .map(PathBuf::from)
       .filter(|path| {
          path.is_file()
             && path
                .file_name()
-               .is_some_and(|name| name.eq_ignore_ascii_case("sunbird.exe"))
+               .is_some_and(|name| name.eq_ignore_ascii_case("gumicord.exe"))
       });
    started.or_else(|| {
       let installed = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-         .join("Sunbird")
-         .join("sunbird.exe");
+         .join("GumiCord")
+         .join("gumicord.exe");
       installed.is_file().then_some(installed)
    })
 }
@@ -849,7 +849,7 @@ fn set_autostart(enabled: bool) -> Result<(), Error> {
    let command = if enabled {
       let launcher = launcher().ok_or_else(|| {
          Error::Platform {
-            message: "the Sunbird launcher is not installed".to_owned(),
+            message: "the GumiCord launcher is not installed".to_owned(),
          }
       })?;
       let quoted = format!("\"{}\"", launcher.display());

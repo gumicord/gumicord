@@ -6,7 +6,7 @@ use std::{
    collections::HashMap,
 };
 
-use phoenix_runtime::update::ASSETS;
+use phoenix_runtime::update::asset_url;
 
 use crate::notices::{
    self,
@@ -48,25 +48,25 @@ pub fn check() {
    };
    let (title, advice) = match compare(&installed, &supported) {
       Some(Ordering::Equal) => return,
-      Some(Ordering::Less) => ("Discord is older than Sunbird supports", "Update Discord."),
+      Some(Ordering::Less) => ("Discord is older than GumiCord supports", "Update Discord."),
       Some(Ordering::Greater) => {
          (
-            "Discord is newer than Sunbird supports",
-            "Some features may not work until Sunbird updates.",
+            "Discord is newer than GumiCord supports",
+            "Some features may not work until GumiCord updates.",
          )
       },
       None => {
          (
-            "Discord is not a build Sunbird supports",
+            "Discord is not a build GumiCord supports",
             "Some features may not work.",
          )
       },
    };
    log::warn!("discord version: running {installed}, supported {supported}");
-   let body = format!("Running {installed}, Sunbird supports {supported}. {advice}");
+   let body = format!("Running {installed}, GumiCord supports {supported}. {advice}");
    // Stays until closed: a five second banner at startup goes unread.
    let notice = Notice {
-      source:    "Sunbird".to_owned(),
+      source:    "GumiCord".to_owned(),
       title:     title.to_owned(),
       body:      Some(body.clone()),
       accent:    WARNING,
@@ -79,8 +79,8 @@ pub fn check() {
 }
 
 fn supported() -> Result<Option<String>, String> {
-   let body = phoenix_runtime::fetch::get(&format!("{ASSETS}discord.json"))
-      .map_err(|err| err.to_string())?;
+   let url = asset_url("discord.json").ok_or("GumiCord has no update site configured")?;
+   let body = phoenix_runtime::fetch::get(&url).map_err(|err| err.to_string())?;
    let mut builds =
       serde_json::from_slice::<Builds>(&body).map_err(|err| format!("discord.json: {err}"))?;
    Ok(builds.desktop.remove(OS))

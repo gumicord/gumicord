@@ -1,7 +1,7 @@
 //! Lightweight Discord main-window subclass for Desktop Phoenix.
 //!
 //! Subclasses Discord's main GPUI `HWND` so pressing `Ctrl+Shift+I` while
-//! Discord Phoenix is focused opens the Sunbird `DevTools` / Runtime Console
+//! Discord Phoenix is focused opens the GumiCord `DevTools` / Runtime Console
 //! without registering a global hotkey that would steal `Ctrl+Shift+I` from
 //! browsers or editors. Plugin shortcuts (`phoenix.ui.addShortcut`) come
 //! through the same subclass.
@@ -134,7 +134,7 @@ unsafe extern "system" fn enum_discord_windows(hwnd: *mut c_void, lparam: isize)
       if len > 0 {
          #[expect(clippy::cast_sign_loss, reason = "GetClassNameW length checked > 0")]
          let name = String::from_utf16_lossy(&cls[..len as usize]);
-         if name == "SunbirdTrayWindow" {
+         if name == "GumiCordTrayWindow" {
             return 1;
          }
       }
@@ -193,7 +193,7 @@ pub fn start_window_hook() {
       return;
    }
    let _ = thread::Builder::new()
-      .name("sunbird-hwnd".to_owned())
+      .name("gumicord-hwnd".to_owned())
       .spawn(|| {
          for _ in 0..120 {
             if !ensure_subclassed().is_null() {

@@ -477,9 +477,9 @@ impl Engine {
          .then_some(source)
          .ok_or_else(|| Error::Js(format!("the name {CONSOLE} belongs to the debug shell")))
          .and_then(|source| {
-            if let Some(min) = Header::from(source).min_sunbird.filter(|min| outdated(min)) {
+            if let Some(min) = Header::from(source).min_gumicord.filter(|min| outdated(min)) {
                return Err(Error::Js(format!(
-                  "needs Sunbird {min}, update Sunbird first"
+                  "needs GumiCord {min}, update GumiCord first"
                )));
             }
             source

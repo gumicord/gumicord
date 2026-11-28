@@ -1,6 +1,6 @@
 //! When a critical patch failed, Discord most likely updated past this
-//! Sunbird. This asks, through native dialogs that need none of the patches,
-//! whether to fetch a newer Sunbird, installs its loader over the running one
+//! GumiCord. This asks, through native dialogs that need none of the patches,
+//! whether to fetch a newer GumiCord, installs its loader over the running one
 //! and restarts Discord through the launcher.
 //!
 //! It also brings the installed launcher up to the site's, for installs from
@@ -32,7 +32,7 @@ use phoenix_ui_desktop::{
    confirm,
 };
 
-const TITLE: &str = "Sunbird - Patch Error";
+const TITLE: &str = "GumiCord - Patch Error";
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -42,7 +42,7 @@ pub fn start() {
       return;
    }
    let _ = std::thread::Builder::new()
-      .name("sunbird-recovery".to_owned())
+      .name("gumicord-recovery".to_owned())
       .spawn(run);
 }
 
@@ -60,8 +60,8 @@ fn run() {
       .collect::<Vec<_>>()
       .join("\n");
    let asked = format!(
-      "Sunbird {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
-       updated before Sunbird did. Check for a Sunbird update and install it now?"
+      "GumiCord {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
+       updated before GumiCord did. Check for a GumiCord update and install it now?"
    );
    if !confirm(TITLE, &asked) {
       log::info!("recovery: update declined");
@@ -73,7 +73,7 @@ fn run() {
          alert(
             TITLE,
             &format!(
-               "The update check failed: {err}\n\nTry again later from the Sunbird tray menu."
+               "The update check failed: {err}\n\nTry again later from the GumiCord tray menu."
             ),
          );
          return;
@@ -84,8 +84,8 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "Sunbird {VERSION} is already the latest release. Discord likely updated before a \
-             Sunbird build for it shipped.\n\nUntil one does, start Sunbird in access-gate-only \
+            "GumiCord {VERSION} is already the latest release. Discord likely updated before a \
+             GumiCord build for it shipped.\n\nUntil one does, start GumiCord in access-gate-only \
              mode (--gate-only) to use Discord without plugins, or wait for an update."
          ),
       );
@@ -95,7 +95,7 @@ fn run() {
       log::error!("recovery: {err}");
       alert(
          TITLE,
-         &format!("Installing Sunbird {version} failed: {err}"),
+         &format!("Installing GumiCord {version} failed: {err}"),
       );
       return;
    }
@@ -109,13 +109,13 @@ fn run() {
    // An old Windows launcher ignores `--wait-pid` and would find this
    // Discord still running.
    refresh_launcher();
-   log::info!("recovery: installed Sunbird {version}, restarting");
+   log::info!("recovery: installed GumiCord {version}, restarting");
    if let Err(err) = restart() {
       alert(
          TITLE,
          &format!(
-            "Sunbird updated to {version}, but Discord could not be restarted ({err}). Quit \
-             Discord and open Sunbird again."
+            "GumiCord updated to {version}, but Discord could not be restarted ({err}). Quit \
+             Discord and open GumiCord again."
          ),
       );
    }
@@ -124,7 +124,7 @@ fn run() {
 /// Spawns the launcher to start Discord again once this process exits, then
 /// exits. Returns only when it could not.
 fn restart() -> Result<(), String> {
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the GumiCord launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
    std::process::exit(0);
@@ -196,17 +196,17 @@ pub fn update_launcher(crcs: &BTreeMap<String, u32>) -> Result<bool, String> {
    if !home.join(STAMP).is_file() {
       return Ok(false);
    }
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the GumiCord launcher is not installed")?;
    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
    replace_launcher(home, &launcher, expected)
 }
 
 #[cfg(windows)]
-const LAUNCHER: &str = "sunbird-windows-x86_64.exe";
+const LAUNCHER: &str = "gumicord-windows-x86_64.exe";
 #[cfg(target_os = "linux")]
-const LAUNCHER: &str = "sunbird-linux.sh";
+const LAUNCHER: &str = "gumicord-linux.sh";
 #[cfg(target_os = "macos")]
-const LAUNCHER: &str = "sunbird-macos.sh";
+const LAUNCHER: &str = "gumicord-macos.sh";
 
 #[cfg(windows)]
 fn replace_launcher(_home: &Path, launcher: &Path, expected: u32) -> Result<bool, String> {
@@ -218,7 +218,7 @@ fn replace_launcher(_home: &Path, launcher: &Path, expected: u32) -> Result<bool
    let bytes = update::download_verified(LAUNCHER, b"MZ", expected)?;
    swap(launcher, &bytes)?;
    // Held only when a launcher still runs; its next start removes it then.
-   let _ = std::fs::remove_file(launcher.with_file_name("sunbird.exe.old"));
+   let _ = std::fs::remove_file(launcher.with_file_name("gumicord.exe.old"));
    Ok(true)
 }
 
@@ -236,12 +236,12 @@ fn replace_launcher(home: &Path, launcher: &Path, expected: u32) -> Result<bool,
       return Ok(false);
    }
    let script = if cfg!(target_os = "macos") {
-      // Sunbird.app in /Applications belongs to the admin who installed it.
+      // GumiCord.app in /Applications belongs to the admin who installed it.
       let contents = launcher.join("Contents");
       if !writable(&contents) || !writable(&contents.join("MacOS")) {
          return Ok(false);
       }
-      contents.join("MacOS/sunbird")
+      contents.join("MacOS/gumicord")
    } else {
       launcher.to_path_buf()
    };
@@ -264,7 +264,7 @@ fn replace_launcher(home: &Path, launcher: &Path, expected: u32) -> Result<bool,
       .stdout(Stdio::null())
       .stderr(Stdio::null());
    if let Some(site) = script_value(&text, "site") {
-      command.env("SUNBIRD_SITE", site);
+      command.env("GUMICORD_SITE", site);
    }
    let status = command.status();
    let _ = std::fs::remove_file(&tmp);
@@ -290,7 +290,7 @@ const fn writable(_dir: &Path) -> bool {
    true
 }
 
-/// `key`'s value in a launcher `sunbird-{linux,macos}.sh` generated, where
+/// `key`'s value in a launcher `gumicord-{linux,macos}.sh` generated, where
 /// it is written single-quoted, with `'\''` for each quote inside.
 #[cfg(any(unix, test))]
 fn script_value(script: &str, key: &str) -> Option<String> {
@@ -347,7 +347,7 @@ pub fn install_loader(version: &str, update: &Update) -> Result<(), String> {
    let stamp = dir.join(STAMP);
    if !stamp.is_file() {
       return Err(format!(
-         "{} was not installed by the Sunbird launcher, so it is left alone",
+         "{} was not installed by the GumiCord launcher, so it is left alone",
          dest.display()
       ));
    }
@@ -376,7 +376,7 @@ const ASSET: &str = "libphoenix-macos-arm64.dylib";
 #[cfg(target_os = "macos")]
 const MAGIC: &[u8] = &[0xCF, 0xFA, 0xED, 0xFE];
 
-/// `sunbird-{linux,macos}.sh` keep the installed loader's version here.
+/// `gumicord-{linux,macos}.sh` keep the installed loader's version here.
 #[cfg(unix)]
 const STAMP: &str = "version";
 
@@ -385,7 +385,7 @@ fn swap(dest: &Path, bytes: &[u8]) -> Result<(), String> {
    swap_in(dest, bytes, |_| Ok(()))
 }
 
-/// Signed ad hoc like `sunbird-macos.sh` leaves it, or dyld refuses it.
+/// Signed ad hoc like `gumicord-macos.sh` leaves it, or dyld refuses it.
 #[cfg(target_os = "macos")]
 fn swap(dest: &Path, bytes: &[u8]) -> Result<(), String> {
    swap_in(dest, bytes, |tmp| {
@@ -511,19 +511,19 @@ fn loaded_path() -> Result<PathBuf, String> {
 mod tests {
    #[test]
    fn reads_values_from_generated_launchers() {
-      let linux = "#!/bin/sh\nhome='/home/a/.local/share/sunbird'\nsite='https://assets.sunbird.tools'\n\
-                   fetch() { curl; }\ndiscord='/home/a/Apps/it'\\''s Discord.AppImage'\npids= sunbird=\n";
+      let linux = "#!/bin/sh\nhome='/home/a/.local/share/gumicord'\nsite='https://assets.gumicord.dev'\n\
+                   fetch() { curl; }\ndiscord='/home/a/Apps/it'\\''s Discord.AppImage'\npids= gumicord=\n";
       assert_eq!(
          super::script_value(linux, "discord").as_deref(),
          Some("/home/a/Apps/it's Discord.AppImage")
       );
       assert_eq!(
          super::script_value(linux, "site").as_deref(),
-         Some("https://assets.sunbird.tools")
+         Some("https://assets.gumicord.dev")
       );
       let macos = "#!/bin/sh\nhome='/Users/a/Library/Application \
-                   Support/Sunbird'\ndiscord='/Applications/Discord \
-                   Phoenix.app'\ncopy=\"$home/Sunbird.app\"\n      source=$discord\n";
+                   Support/GumiCord'\ndiscord='/Applications/Discord \
+                   Phoenix.app'\ncopy=\"$home/GumiCord.app\"\n      source=$discord\n";
       assert_eq!(
          super::script_value(macos, "discord").as_deref(),
          Some("/Applications/Discord Phoenix.app")

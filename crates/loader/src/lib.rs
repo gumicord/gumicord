@@ -116,9 +116,9 @@ extern "C" fn init() {
 ))]
 fn desktop() {
    logging();
-   if env::var_os("SUNBIRD_GATE_ONLY").is_some() {
+   if env::var_os("GUMICORD_GATE_ONLY").is_some() {
       match panic::catch_unwind(AssertUnwindSafe(phoenix_runtime_desktop::open_gate_only)) {
-         Ok(Ok(())) => log::info!("SUNBIRD_GATE_ONLY: only the access gate is open"),
+         Ok(Ok(())) => log::info!("GUMICORD_GATE_ONLY: only the access gate is open"),
          Ok(Err(err)) => log::error!("phoenix could not open the access gate: {err}"),
          Err(_) => log::error!("phoenix panicked while opening the access gate"),
       }
@@ -132,7 +132,7 @@ fn desktop() {
    }
    log::info!("hooked Discord in {:?}", started.elapsed());
    let _ = std::thread::Builder::new()
-      .name("sunbird-init".to_owned())
+      .name("gumicord-init".to_owned())
       .spawn(run);
 }
 
@@ -207,7 +207,7 @@ fn home() -> PathBuf {
          },
          PathBuf::from,
       );
-      data.join("sunbird")
+      data.join("gumicord")
    }
    #[cfg(target_os = "macos")]
    {
@@ -222,7 +222,7 @@ fn home() -> PathBuf {
          },
          PathBuf::from,
       );
-      data.join("sunbird")
+      data.join("gumicord")
    }
    #[cfg(all(
       unix,
@@ -245,10 +245,10 @@ fn home() -> PathBuf {
    }
    #[cfg(windows)]
    {
-      // Sits directly under `%LOCALAPPDATA%\DiscordPhoenix\sunbird` so its
+      // Sits directly under `%LOCALAPPDATA%\DiscordPhoenix\gumicord` so its
       // parent matches Phoenix's `store/<account>/cache.sqlite` root.
       let base = env::var_os("LOCALAPPDATA").map_or_else(env::temp_dir, PathBuf::from);
-      base.join("DiscordPhoenix").join("sunbird")
+      base.join("DiscordPhoenix").join("gumicord")
    }
 }
 

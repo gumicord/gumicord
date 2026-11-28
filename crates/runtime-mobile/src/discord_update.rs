@@ -43,7 +43,7 @@ use sha2::{
 /// `web/discord.json` on main, where CI publishes the builds that passed, so a
 /// ready build needs no site release. A Cloudflare worker serves it, sparing
 /// phones raw.githubusercontent.com's rate limits.
-const BUILDS: &str = "https://update.sunbird.tools/discord.json";
+const BUILDS: &str = "https://update.gumicord.dev/discord.json";
 /// Under [`fetch::LIMIT`], which caps one response.
 const CHUNK: usize = 4 << 20;
 /// This phone's ABI split and the directory its libraries sit in.
@@ -262,7 +262,7 @@ pub fn check() {
          }
          crate::patches::banners::show_banner(
             "Discord update available".to_owned(),
-            Some(format!("{name}, checked for Sunbird. Tap to update")),
+            Some(format!("{name}, checked for GumiCord. Tap to update")),
             Some("res://ic_mana_puzzle_piece_retry".to_owned()),
             Some(crate::ACCENT),
             8000,
@@ -397,7 +397,7 @@ fn update(build: &Build) -> Result<(), String> {
          })
          .chain(
             [
-               "Download the Sunbird loader",
+               "Download the GumiCord loader",
                "Patch and sign",
                "Open the installer",
             ]
@@ -604,7 +604,7 @@ fn download(build: &Build, name: &str, progress: &mut Progress) -> Result<Vec<u8
       });
    if found != split.sha256 {
       return Err(format!(
-         "{} differs from the build Sunbird checked",
+         "{} differs from the build GumiCord checked",
          label(name)
       ));
    }

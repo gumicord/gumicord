@@ -30,8 +30,25 @@ use crate::{
 };
 /// This build's version, `<UTC commit date>-<short hash>` (`build.rs`).
 pub const VERSION: &str = env!("PHOENIX_VERSION");
-pub const SITE: &str = "https://sunbird.tools/";
-pub const ASSETS: &str = "https://assets.sunbird.tools/";
+/// Where GumiCord publishes `version.json`, `plugins/` and `discord.json`.
+/// GumiCord has no site yet, so this is unset and every check fails closed:
+/// the launchers never fall back to another project's assets.
+pub const ASSETS: &str = "";
+
+/// The install page. Empty until GumiCord has one.
+pub const SITE: &str = "";
+
+/// Whether `url` is a GumiCord asset URL. Nothing is one until [`ASSETS`] is
+/// set, so a build without a site downloads and checks nothing.
+#[must_use]
+pub fn asset_url(path: &str) -> Option<String> {
+   (!ASSETS.is_empty()).then(|| format!("{ASSETS}{path}"))
+}
+
+/// The asset URL, or an error naming what is unset.
+fn asset_path(path: &str) -> Result<String, String> {
+   asset_url(path).ok_or_else(|| "GumiCord has no update site configured".to_owned())
+}
 
 /// Where `bundle-plugins.ts` reads the version from the loader the site ships.
 #[used]
@@ -178,10 +195,14 @@ pub fn fetch_catalog() {
       *catalog = Catalog::Loading;
    }
    thread::spawn(|| {
-      let fetched = crate::fetch::get(&format!("{ASSETS}plugins/index.json"))
-         .map_err(|err| err.to_string())
-         .and_then(|body| {
-            serde_json::from_slice::<Vec<Listed>>(&body).map_err(|err| err.to_string())
+      let fetched = asset_path("plugins/index.json")
+         .map_err(|err| err)
+         .and_then(|url| {
+            crate::fetch::get(&url)
+               .map_err(|err| err.to_string())
+               .and_then(|body| {
+                  serde_json::from_slice::<Vec<Listed>>(&body).map_err(|err| err.to_string())
+               })
          });
       *CATALOG.lock().unwrap_or_else(PoisonError::into_inner) = match fetched {
          Ok(listed) => Catalog::Loaded(listed),
@@ -202,20 +223,22 @@ pub fn install_listed(name: &str) -> Result<crate::installer::Installed, crate::
    if updates_loader && let Some(version) = found().and_then(|update| update.loader) {
       return Err(crate::Error::LoaderOutdated { version });
    }
-   crate::install(&format!("{ASSETS}plugins/{name}.js"))
+   let url = asset_path(&format!("plugins/{name}.js"))
+      .map_err(|message| crate::Error::Update { message })?;
+   crate::install(&url)
 }
 
-/// Whether a plugin that needs loader `min_sunbird` is held back on this one.
+/// Whether a plugin that needs loader `min_gumicord` is held back on this one.
 /// Versions are `<UTC date>-<hash>`, which sort by date first as strings.
 #[must_use]
-pub fn outdated(min_sunbird: &str) -> bool {
-   min_sunbird > VERSION
+pub fn outdated(min_gumicord: &str) -> bool {
+   min_gumicord > VERSION
 }
 
 /// Asks the site what this install lacks, and remembers it for [`found`].
 /// `None` means up to date.
 fn query() -> Result<Option<Update>, String> {
-   let body = crate::fetch::get(&format!("{ASSETS}version.json")).map_err(|err| err.to_string())?;
+   let body = crate::fetch::get(&asset_path("version.json")?).map_err(|err| err.to_string())?;
    let site =
       serde_json::from_slice::<Site>(&body).map_err(|err| format!("version.json: {err}"))?;
    let loader = (site.loader.as_str() > VERSION).then_some(site.loader);
@@ -269,7 +292,7 @@ pub fn launcher_crcs() -> BTreeMap<String, u32> {
 /// has CRC-32 `expected_crc`, for files `version.json` lists without a
 /// version marker (the desktop launchers).
 pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result<Vec<u8>, String> {
-   let bytes = crate::fetch::get(&format!("{ASSETS}plugins/{asset}"))
+   let bytes = crate::fetch::get(&asset_path(&format!("plugins/{asset}"))?)
       .map_err(|err| format!("download {asset}: {err}"))?;
    verify_asset(asset, magic, expected_crc, &bytes)?;
    Ok(bytes)
@@ -296,7 +319,7 @@ pub fn download_loader(
    version: &str,
    update: &Update,
 ) -> Result<Vec<u8>, String> {
-   let bytes = crate::fetch::get(&format!("{ASSETS}plugins/{asset}"))
+   let bytes = crate::fetch::get(&asset_path(&format!("plugins/{asset}"))?)
       .map_err(|err| format!("download {asset}: {err}"))?;
    if !bytes.starts_with(magic) {
       return Err(format!("the downloaded {asset} is not a loader binary"));
@@ -367,8 +390,8 @@ pub fn check_now() {
          },
          Ok(None) => {
             log::info!("up to date ({VERSION})");
-            slot.finish(Some(format!("Sunbird {VERSION} is up to date.")));
-            crate::toast("Sunbird is up to date");
+            slot.finish(Some(format!("GumiCord {VERSION} is up to date.")));
+            crate::toast("GumiCord is up to date");
          },
          Err(err) => {
             log::info!("update check: {err}");
@@ -400,7 +423,7 @@ pub fn apply() {
       let Some(update) = update else {
          log::info!("update apply: up to date ({VERSION})");
          drop(slot);
-         crate::toast("Sunbird is up to date");
+         crate::toast("GumiCord is up to date");
          return;
       };
       // The site's plugins are built against its loader and can call API this
@@ -413,7 +436,7 @@ pub fn apply() {
             return;
          }
          if update.plugins.is_empty() {
-            let msg = format!("Sunbird {version} is available — restart Sunbird to update.");
+            let msg = format!("GumiCord {version} is available — restart GumiCord to update.");
             slot.finish(Some(msg.clone()));
             crate::toast(&msg);
             return;
@@ -513,10 +536,10 @@ fn update_plugin(name: &str, expected_crc: Option<u32>) -> Result<(), String> {
 }
 
 fn install_update(name: &str, source: String) -> Result<(), String> {
-   if let Some(min) = crate::Header::from(source.as_str()).min_sunbird
+   if let Some(min) = crate::Header::from(source.as_str()).min_gumicord
       && outdated(&min)
    {
-      return Err(format!("needs Sunbird {min}, update Sunbird first"));
+      return Err(format!("needs GumiCord {min}, update GumiCord first"));
    }
    same_reach(name, &source)?;
    crate::save_source(name, source).map_err(|err| err.to_string())
@@ -591,7 +614,7 @@ pub fn verify_loader(
 
 /// The site's `plugins/<name>.js`, checked against its CRC-32.
 pub fn download_plugin(name: &str, expected_crc: Option<u32>) -> Result<String, String> {
-   let url = format!("{ASSETS}plugins/{name}.js");
+   let url = asset_path(&format!("plugins/{name}.js"))?;
    let bytes = crate::fetch::get(&url).map_err(|err| format!("fetch: {err}"))?;
    if let Some(expected) = expected_crc {
       let actual = crc32fast::hash(&bytes);
@@ -692,10 +715,10 @@ mod tests {
    #[test]
    fn reads_launcher_crcs() {
       let site = serde_json::from_str::<Site>(
-         r#"{"loader": "1", "launcher_crcs": {"sunbird-linux.sh": 42}, "plugins": {}}"#,
+         r#"{"loader": "1", "launcher_crcs": {"gumicord-linux.sh": 42}, "plugins": {}}"#,
       )
       .unwrap();
-      assert_eq!(site.launcher_crcs.get("sunbird-linux.sh"), Some(&42));
+      assert_eq!(site.launcher_crcs.get("gumicord-linux.sh"), Some(&42));
       let old = serde_json::from_str::<Site>(r#"{"loader": "1", "plugins": {}}"#).unwrap();
       assert!(old.launcher_crcs.is_empty() && old.loader_crcs.is_empty());
    }

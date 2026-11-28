@@ -128,7 +128,7 @@ impl TrayAction {
          Self::CopyUrl => {
             let url = (config.devtools_url)();
             if copy(&url).is_ok() {
-               Os::notify("Sunbird", &format!("Copied {url}"));
+               Os::notify("GumiCord", &format!("Copied {url}"));
             }
          },
          Self::OpenPlugins => {
@@ -172,8 +172,8 @@ trait DesktopHost {
       false
    }
 
-   /// The installed Sunbird launcher that starts Discord with the loader:
-   /// `sunbird.exe`, the Linux `sunbird` script, or `Sunbird.app`.
+   /// The installed GumiCord launcher that starts Discord with the loader:
+   /// `gumicord.exe`, the Linux `gumicord` script, or `GumiCord.app`.
    fn launcher() -> Option<PathBuf> {
       None
    }
@@ -202,7 +202,7 @@ pub fn start_tray(config: TrayConfig) {
    Os::start_tray();
 }
 
-/// The `DevTools` shortcut as Sunbird's pages name it: Command on macOS, where
+/// The `DevTools` shortcut as GumiCord's pages name it: Command on macOS, where
 /// Control-Shift-I would be out of place, Control elsewhere.
 pub const DEVTOOLS_SHORTCUT: &str = if cfg!(target_os = "macos") {
    "Cmd+Shift+I"
@@ -240,7 +240,7 @@ fn take_shortcut(shortcut: Shortcut) -> bool {
       .is_some_and(|handler| handler(shortcut))
 }
 
-/// Opens the Sunbird `DevTools` / Runtime Console in the default browser
+/// Opens the GumiCord `DevTools` / Runtime Console in the default browser
 /// ([`DEVTOOLS_SHORTCUT`] while Discord Phoenix is focused).
 pub fn open_devtools() {
    if let Some(config) = config() {
@@ -308,13 +308,13 @@ pub fn confirm(title: &str, body: &str) -> bool {
    Os::confirm(title, body)
 }
 
-/// The installed Sunbird launcher, when there is one.
+/// The installed GumiCord launcher, when there is one.
 #[must_use]
 pub fn launcher() -> Option<PathBuf> {
    Os::launcher()
 }
 
-/// Adds or removes the OS entry that starts Sunbird's launcher at login.
+/// Adds or removes the OS entry that starts GumiCord's launcher at login.
 pub fn set_autostart(enabled: bool) -> Result<(), Error> {
    Os::set_autostart(enabled)
 }
@@ -323,7 +323,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), Error> {
 pub fn toast(message: &str) {
    log::info!("[toast] {message}");
    if !in_app(message, None) {
-      Os::notify("Sunbird", message);
+      Os::notify("GumiCord", message);
    }
 }
 
@@ -339,7 +339,7 @@ pub fn notify(title: &str, body: Option<&str>) {
       _ => {
          log::info!("[notify] {title}");
          if !in_app(title, None) {
-            Os::notify("Sunbird", title);
+            Os::notify("GumiCord", title);
          }
       },
    }
@@ -367,7 +367,7 @@ mod tests {
 
    #[test]
    fn dashboard_html_is_embedded() {
-      assert!(DASHBOARD_HTML.contains("<title>Sunbird"));
+      assert!(DASHBOARD_HTML.contains("<title>GumiCord"));
       assert!(DASHBOARD_HTML.contains("/eval"));
       assert!(DASHBOARD_HTML.contains("/logs"));
    }

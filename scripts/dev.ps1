@@ -76,9 +76,9 @@ function Forward-DebugShell {
 # beside its plugins.
 function Get-DebugHeaders {
    if (-not $Desktop) { return @{} }
-   $tokenFile = Join-Path $env:LOCALAPPDATA "DiscordPhoenix\sunbird\debug-shell-token"
+   $tokenFile = Join-Path $env:LOCALAPPDATA "DiscordPhoenix\gumicord\debug-shell-token"
    if (-not (Test-Path $tokenFile)) { return @{} }
-   @{ "X-Sunbird-Token" = (Get-Content $tokenFile -Raw).Trim() }
+   @{ "X-GumiCord-Token" = (Get-Content $tokenFile -Raw).Trim() }
 }
 
 function Invoke-DebugGet([string]$Path) {
@@ -117,7 +117,7 @@ if ($Health) {
    exit 0
 }
 if ($ResetOnboarding) {
-   $conf = Join-Path $env:LOCALAPPDATA "DiscordPhoenix\sunbird\launcher.conf"
+   $conf = Join-Path $env:LOCALAPPDATA "DiscordPhoenix\gumicord\launcher.conf"
    Remove-Item $conf -ErrorAction SilentlyContinue
    Write-Host "Removed $conf"
    if (-not $Desktop) { exit 0 }
@@ -207,7 +207,7 @@ if ($Desktop) {
       $env:ESBUILD = Find-Esbuild
       node web/tools/bundle-plugins.ts
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      $pluginDir = Join-Path $env:LOCALAPPDATA "DiscordPhoenix\sunbird\plugins"
+      $pluginDir = Join-Path $env:LOCALAPPDATA "DiscordPhoenix\gumicord\plugins"
       New-Item -ItemType Directory -Force $pluginDir | Out-Null
       (Get-Content (Join-Path $RepoRoot "web\plugins\index.json") -Raw | ConvertFrom-Json) |
          Where-Object { $_.name -ne "example" } |
@@ -222,7 +222,7 @@ if ($Desktop) {
          $injectArgs = @()
          if ($NoRuntime) { $injectArgs += "--no-runtime" }
          # The debug shell otherwise waits for DevTools to open; -Eval and friends need it.
-         $env:SUNBIRD_DEVTOOLS = "1"
+         $env:GUMICORD_DEVTOOLS = "1"
          $injectArgs += (Join-Path $outDir "phoenix.dll")
          & (Join-Path $outDir "phoenix-inject.exe") @injectArgs
          exit $LASTEXITCODE

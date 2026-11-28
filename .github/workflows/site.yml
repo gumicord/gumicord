@@ -76,7 +76,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      # The plugins stay TypeScript in plugins/*/src; assets.sunbird.tools serves them bundled.
+      # The plugins stay TypeScript in plugins/*/src; assets.gumicord.dev serves them bundled.
       - run: npm install --no-save --no-package-lock esbuild@0.25.12 # zizmor: ignore[adhoc-packages]
       - run: node web/tools/bundle-plugins.ts
         env:

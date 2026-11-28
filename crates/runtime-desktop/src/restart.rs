@@ -5,7 +5,7 @@ use phoenix_sigs::desktop::{
 };
 
 /// GPUI's restart script, relaunching through the launcher that started this
-/// Discord so Sunbird loads again. Without one it restarts Discord as GPUI
+/// Discord so GumiCord loads again. Without one it restarts Discord as GPUI
 /// would.
 const RESTART_SCRIPT: &str = r#"$oldPid = $env:ZED_RESTART_PID
 $exePath = $env:ZED_RESTART_EXECUTABLE
@@ -13,10 +13,10 @@ $arguments = $env:ZED_RESTART_ARGUMENTS
 foreach ($name in 'PID','EXECUTABLE','ARGUMENTS') {
     Remove-Item "Env:ZED_RESTART_$name" -ErrorAction SilentlyContinue
 }
-$launcher = $env:SUNBIRD_RESTART_EXE
+$launcher = $env:GUMICORD_RESTART_EXE
 if ($launcher -and (Test-Path -LiteralPath $launcher -PathType Leaf)) {
     $exePath = $launcher
-    $arguments = "$env:SUNBIRD_RESTART_ARGS $arguments"
+    $arguments = "$env:GUMICORD_RESTART_ARGS $arguments"
 }
 while (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) {
     Start-Sleep -Seconds 0.1

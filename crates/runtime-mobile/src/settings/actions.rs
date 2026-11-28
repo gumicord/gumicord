@@ -167,8 +167,11 @@ fn press(pressed: Press) {
          phoenix_runtime::update::apply();
       },
       Press::OpenSite => {
-         if let Err(err) = crate::picker::open(phoenix_runtime::update::SITE) {
-            log::error!("opening {}: {err}", phoenix_runtime::update::SITE);
+         let site = phoenix_runtime::update::SITE;
+         if site.is_empty() {
+            let _ = crate::picker::toast("GumiCord has no site yet");
+         } else if let Err(err) = crate::picker::open(site) {
+            log::error!("opening {site}: {err}");
          }
       },
       Press::ToggleStaff => {

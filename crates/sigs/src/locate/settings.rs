@@ -1,5 +1,5 @@
 //! Desktop User Settings: page 24, the sidebar and page changes the runtime
-//! adds Sunbird's entry with, and the client's optimistic message delete.
+//! adds GumiCord's entry with, and the client's optimistic message delete.
 
 use std::collections::HashMap;
 
@@ -194,7 +194,7 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
    })
 }
 
-/// The User Settings sidebar's entry list, which Sunbird's row joins.
+/// The User Settings sidebar's entry list, which GumiCord's row joins.
 ///
 /// The sidebar render (the one loader of Log Out's `us-logout` id) moves each
 /// entry into a `Vec` through one push. Log Out's row comes from its own
@@ -219,7 +219,7 @@ pub struct SidebarRows {
    /// Log Out's click vtable, stored at `click_offset` after the box.
    pub click_vtable: usize,
    pub click_offset: usize,
-   /// Mana's gear icon, Sunbird's.
+   /// Mana's gear icon, GumiCord's.
    pub gear:         u16,
 }
 

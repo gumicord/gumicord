@@ -74,11 +74,14 @@ fn run_loader_self_update(slot: Slot) {
 
 fn self_update(slot: &Slot) -> Result<(), String> {
    slot.step("Downloading loader...");
-   let _ = crate::picker::toast("Downloading Sunbird update...");
+   let _ = crate::picker::toast("Downloading GumiCord update...");
 
    let loader = download()?;
    let base = crate::host::base_apk().map_err(|err| format!("Self-update failed: {err}"))?;
    if installed_from_splits(&base) {
+      if update::SITE.is_empty() {
+         return Err("Split APK install, and GumiCord has no update site yet".to_owned());
+      }
       let _ = crate::picker::open(update::SITE);
       return Err("Split APK install, update from the site".to_owned());
    }
@@ -92,7 +95,8 @@ fn self_update(slot: &Slot) -> Result<(), String> {
 
 /// The site's loader for this phone's ABI.
 pub fn download() -> Result<patcher::Library, String> {
-   let url = format!("{}{LOADER_ASSET}", update::ASSETS);
+   let url = update::asset_url(LOADER_ASSET)
+      .ok_or_else(|| "GumiCord has no update site configured".to_owned())?;
    let bytes =
       phoenix_runtime::fetch::get(&url).map_err(|err| format!("Download failed: {err}"))?;
    if !bytes.starts_with(b"\x7fELF") || memmem::find(&bytes, b"phoenix-version:").is_none() {

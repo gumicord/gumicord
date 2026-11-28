@@ -1,27 +1,27 @@
 //! Desktop Phoenix's User Settings: Discord's own **Phoenix** page shown, and a
-//! native **Sunbird** entry under the sidebar that opens Sunbird's GPUI page.
+//! native **GumiCord** entry under the sidebar that opens GumiCord's GPUI page.
 //!
 //! All patches are build-independent anchor lookups run from [`crate::prepare`]
 //! before Discord's threads:
 //! 1. `is_page_visible`'s range guard (`pages 9..=24`) is lowered to `9..=23`,
 //!    so page 24 (`Other -> Phoenix`) falls through to `return true` and shows
 //!    with Discord's own label and content.
-//! 2. The sidebar's entry push gets a native **Sunbird** row, built by Log
+//! 2. The sidebar's entry push gets a native **GumiCord** row, built by Log
 //!    Out's own constructor and pushed right before Log Out (so under Phoenix),
 //!    and `host::section` (the one loader of `account-loading`) draws
-//!    [`gpui::render_sunbird_page`] instead of the active page while Sunbird is
+//!    [`gpui::render_gumicord_page`] instead of the active page while GumiCord is
 //!    open.
 //! 3. Discord's page-changed handler, which the page setters a sidebar row runs
 //!    call after storing the page (even when it stays the same), closes
-//!    Sunbird, so any sidebar row leaves it.
+//!    GumiCord, so any sidebar row leaves it.
 //!
 //! The active page byte is never written: no page id is free (every value in
 //! `0..30` is a real page, and over a thousand sites read the byte). While
-//! Sunbird is open, the sidebar's selected-page map answers no page during the
+//! GumiCord is open, the sidebar's selected-page map answers no page during the
 //! sidebar's render instead, so the last page's row deselects.
 //!
 //! A build where the sidebar's rows or the handler don't decode, and arm64,
-//! fall back to taking page 24 over, relabeled `Sunbird` in place.
+//! fall back to taking page 24 over, relabeled `GumiCord` in place.
 
 use std::{
    ffi::c_void,
@@ -54,7 +54,7 @@ use crate::gpui::{
 /// cmp #0xf`), which the fallback takes over.
 const PHOENIX_PAGE: u8 = 24;
 
-/// The largest sidebar entry and click closure Sunbird's row is built in.
+/// The largest sidebar entry and click closure GumiCord's row is built in.
 const MAX_ENTRY: usize = 0x200;
 const MAX_CLOSURE: usize = 0x40;
 
@@ -92,34 +92,34 @@ type RowFn = unsafe extern "C" fn(
    closure: *const u8,
 ) -> *mut u8;
 
-/// What Sunbird's row is built from.
+/// What GumiCord's row is built from.
 struct Rows {
    row:          RowFn,
    click_vtable: usize,
    click_offset: usize,
    icon:         u16,
-   /// Sunbird's click with the layout of Log Out's closure, so Discord frees
+   /// GumiCord's click with the layout of Log Out's closure, so Discord frees
    /// the box Log Out's constructor makes.
    click:        RcFnVtbl,
 }
 
-/// How Sunbird reaches its page on this build.
+/// How GumiCord reaches its page on this build.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
    /// Its own sidebar entry, with page 24 left to Discord.
    Entry,
-   /// Page 24 relabeled and drawn by Sunbird.
+   /// Page 24 relabeled and drawn by GumiCord.
    TakeOver,
 }
 
 static MODE: OnceLock<Mode> = OnceLock::new();
-/// Whether the Sunbird entry was clicked since the last page change.
+/// Whether the GumiCord entry was clicked since the last page change.
 static OPEN: AtomicBool = AtomicBool::new(false);
 static ORIG_SECTION: OnceLock<RenderFn> = OnceLock::new();
 static ORIG_PUSH: OnceLock<PushFn> = OnceLock::new();
 static ORIG_SIDEBAR: OnceLock<RenderFn> = OnceLock::new();
 static ORIG_SELECTED: OnceLock<SelectedFn> = OnceLock::new();
-/// Set while the sidebar renders with Sunbird open.
+/// Set while the sidebar renders with GumiCord open.
 static UNSELECT: AtomicBool = AtomicBool::new(false);
 static ROWS: OnceLock<Rows> = OnceLock::new();
 static ORIG_PAGE_CHANGED: OnceLock<PageChangedFn> = OnceLock::new();
@@ -128,12 +128,12 @@ static PAGE_OFFSET: AtomicUsize = AtomicUsize::new(0);
 /// settings window once per visit rather than once per frame.
 static LAST_PAGE: AtomicUsize = AtomicUsize::new(usize::MAX);
 
-/// Whether [`install`] hooked the section render that draws Sunbird's page.
+/// Whether [`install`] hooked the section render that draws GumiCord's page.
 pub fn hooked() -> bool {
    ORIG_SECTION.get().is_some()
 }
 
-/// Shows page 24, hooks `host::section`, and adds the Sunbird entry, or takes
+/// Shows page 24, hooks `host::section`, and adds the GumiCord entry, or takes
 /// page 24 over where the entry can't be added.
 pub fn install(image: &Image<'static>, ix: &Index<'_>) {
    if !crate::X86_CODE {
@@ -150,14 +150,14 @@ pub fn install(image: &Image<'static>, ix: &Index<'_>) {
    };
    if install_entry(image, ix, page_offset) {
       let _ = MODE.set(Mode::Entry);
-      log::info!("desktop settings: Sunbird has its own entry, page {PHOENIX_PAGE} stays Phoenix");
+      log::info!("desktop settings: GumiCord has its own entry, page {PHOENIX_PAGE} stays Phoenix");
    } else {
       relabel(image, ix);
    }
 }
 
 /// macOS Phoenix, arm64: page 24 taken over, drawn with
-/// Discord's own builders ([`gpui::locate`]) or opening Sunbird's settings
+/// Discord's own builders ([`gpui::locate`]) or opening GumiCord's settings
 /// window when they don't decode. Nothing is written unless the visibility
 /// guards and `host::section` both decode.
 #[cfg(target_os = "macos")]
@@ -228,11 +228,11 @@ fn found<T>(result: Found<T>) -> Option<T> {
       .ok()
 }
 
-/// Falls back to page 24 as Sunbird: its `Phoenix` name and the `PHOENIX` that
+/// Falls back to page 24 as GumiCord: its `Phoenix` name and the `PHOENIX` that
 /// ends its id replaced in place.
 fn relabel(image: &Image<'static>, ix: &Index<'_>) {
-   const NAME: &[u8] = b"Sunbird";
-   const SUFFIX: &[u8] = b"SUNBIRD";
+   const NAME: &[u8] = b"Phoenix";
+   const SUFFIX: &[u8] = b"PHOENIX";
    const _: () = assert!(NAME.len() == b"Phoenix".len());
    const _: () = assert!(SUFFIX.len() == b"PHOENIX".len());
 
@@ -240,8 +240,8 @@ fn relabel(image: &Image<'static>, ix: &Index<'_>) {
       return;
    };
    // SAFETY: exact-length string patches from `prepare`, before Discord's
-   // threads run. The id ends in the suffix, so it becomes `DESKTOP_SUNBIRD` or
-   // `SUNBIRD`.
+   // threads run. The id ends in the suffix, so it becomes `DESKTOP_GUMICORD` or
+   // `GUMICORD`.
    let written = unsafe {
       image
          .write_code(label.name, NAME)
@@ -250,7 +250,7 @@ fn relabel(image: &Image<'static>, ix: &Index<'_>) {
    match written {
       Ok(()) => {
          let _ = MODE.set(Mode::TakeOver);
-         log::info!("desktop settings: page {PHOENIX_PAGE} is Sunbird");
+         log::info!("desktop settings: page {PHOENIX_PAGE} is GumiCord");
       },
       Err(err) => log::warn!("desktop settings: relabel failed: {err}"),
    }
@@ -295,7 +295,7 @@ fn hook_section(image: &Image<'static>, section: Found<locate::Section>) -> Opti
 }
 
 /// Hooks the page-changed handler, then the sidebar's entry push. The
-/// handler's hook only closes Sunbird, so it is harmless if the push's then
+/// handler's hook only closes GumiCord, so it is harmless if the push's then
 /// fails.
 fn install_entry(image: &Image<'static>, ix: &Index<'_>, page_offset: usize) -> bool {
    if !crate::X86_CODE {
@@ -377,13 +377,13 @@ fn install_entry(image: &Image<'static>, ix: &Index<'_>, page_offset: usize) -> 
       rows.push
    );
    if !hook_unselect(image, &rows) {
-      log::warn!("desktop settings: the active page stays selected beside Sunbird");
+      log::warn!("desktop settings: the active page stays selected beside GumiCord");
    }
    true
 }
 
 /// Hooks the selected-page map, then the sidebar render that has it select no
-/// page row while Sunbird is open. The map's hook alone changes nothing.
+/// page row while GumiCord is open. The map's hook alone changes nothing.
 fn hook_unselect(image: &Image<'static>, rows: &locate::SidebarRows) -> bool {
    let Some(_) = found(phoenix_sigs::desktop::entry_moved(image, rows.sidebar)) else {
       return false;
@@ -445,7 +445,7 @@ fn hook_selected(image: &Image<'static>, rows: &locate::SidebarRows) -> Option<S
    }
 }
 
-/// The sidebar render, marked for [`selected_detour`] while Sunbird is open.
+/// The sidebar render, marked for [`selected_detour`] while GumiCord is open.
 unsafe extern "C" fn sidebar_detour(
    sret: *mut RawAnyElement,
    host_state: *mut c_void,
@@ -464,7 +464,7 @@ unsafe extern "C" fn sidebar_detour(
    out
 }
 
-/// No page while the sidebar renders with Sunbird open, so only Sunbird's
+/// No page while the sidebar renders with GumiCord open, so only GumiCord's
 /// row is selected. Its other caller indexes with the page, so it always gets
 /// the real one.
 unsafe extern "C" fn selected_detour(page: u8) -> u8 {
@@ -487,7 +487,7 @@ unsafe extern "C" fn page_changed_detour(state: *mut c_void, cx: *mut c_void) ->
    unsafe { orig(state, cx) }
 }
 
-/// Pushes Sunbird's row right before Log Out's, so it sits under the last
+/// Pushes GumiCord's row right before Log Out's, so it sits under the last
 /// page, Phoenix.
 unsafe extern "C" fn push_detour(list: *mut c_void, entry: *mut u8) {
    let Some(orig) = ORIG_PUSH.get().copied() else {
@@ -498,22 +498,22 @@ unsafe extern "C" fn push_detour(list: *mut c_void, entry: *mut u8) {
       && unsafe { entry.add(rows.click_offset).cast::<usize>().read_unaligned() }
          == rows.click_vtable
    {
-      let _ = std::panic::catch_unwind(|| push_sunbird(orig, list, rows));
+      let _ = std::panic::catch_unwind(|| push_gumicord(orig, list, rows));
    }
    // SAFETY: forwards both arguments verbatim to the original push.
    unsafe { orig(list, entry) };
 }
 
-/// Builds Sunbird's row with Log Out's constructor, then swaps in its click.
-fn push_sunbird(push: PushFn, list: *mut c_void, rows: &Rows) {
-   const ID: &str = "sunbird-settings";
+/// Builds GumiCord's row with Log Out's constructor, then swaps in its click.
+fn push_gumicord(push: PushFn, list: *mut c_void, rows: &Rows) {
+   const ID: &str = "gumicord-settings";
    let mut entry = [0u64; MAX_ENTRY / 8];
    let closure = [0u64; MAX_CLOSURE / 8];
-   let label = SharedString::from_static("Sunbird");
+   let label = SharedString::from_static("GumiCord");
    let open = OPEN.load(Ordering::Acquire);
    // SAFETY: the constructor fills the entry (at most `MAX_ENTRY` bytes) and
    // moves in the static label and the closure's `size` zero bytes, boxed with
-   // Log Out's layout. Sunbird's vtable keeps that layout and drops nothing,
+   // Log Out's layout. GumiCord's vtable keeps that layout and drops nothing,
    // so Discord frees the box as usual, and the push moves the entry in.
    unsafe {
       let entry = entry.as_mut_ptr().cast::<u8>();
@@ -535,7 +535,7 @@ fn push_sunbird(push: PushFn, list: *mut c_void, rows: &Rows) {
    }
 }
 
-/// The Sunbird row's click, in the shape of [`gpui`]'s button callbacks.
+/// The GumiCord row's click, in the shape of [`gpui`]'s button callbacks.
 unsafe extern "C" fn entry_clicked(
    _self: *const u64,
    _event: *const c_void,
@@ -574,12 +574,12 @@ unsafe extern "C" fn section_detour(
       {
          // Opening spawns a browser, which must not run on GPUI's thread.
          let _ = std::thread::Builder::new()
-            .name("sunbird-settings".to_owned())
+            .name("gumicord-settings".to_owned())
             .spawn(phoenix_ui_desktop::open_devtools);
       }
       if show {
          let rendered =
-            std::panic::catch_unwind(|| gpui::render_sunbird_page(sret)).unwrap_or(false);
+            std::panic::catch_unwind(|| gpui::render_gumicord_page(sret)).unwrap_or(false);
          if rendered {
             return sret;
          }

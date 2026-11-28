@@ -205,10 +205,10 @@ pub fn sync(local: &Path, launcher: &Path, remove: bool) -> misstep::Result<()> 
    let programs = known_folder(&FOLDER_PROGRAMS)?;
    let desktop = known_folder(&FOLDER_DESKTOP)?;
    let links = [
-      (programs.join("Sunbird.lnk"), "", "Discord with Sunbird"),
-      (desktop.join("Sunbird.lnk"), "", "Discord with Sunbird"),
+      (programs.join("GumiCord.lnk"), "", "Discord with GumiCord"),
+      (desktop.join("GumiCord.lnk"), "", "Discord with GumiCord"),
       (
-         programs.join("Sunbird (access gate only).lnk"),
+         programs.join("GumiCord (access gate only).lnk"),
          "--no-runtime",
          "Discord past the access gate, without plugins",
       ),

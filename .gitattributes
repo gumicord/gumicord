@@ -1,4 +1,4 @@
-# GitHub's language bar skips these, and so do the contributor line counts on sunbird.tools.
+# GitHub's language bar skips these, and so do the contributor line counts on the project site.
 plugin/rquickjs-sys/** linguist-vendored
 plugin/hook/shadowhook/** linguist-vendored
 web/plugins/frida-* linguist-vendored

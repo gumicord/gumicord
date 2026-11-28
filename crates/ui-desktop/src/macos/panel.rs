@@ -251,7 +251,7 @@ unsafe fn start_close(window: Id) -> bool {
       }
    }
    if let Some(on_close) = on_close {
-      spawn("sunbird-panel", move || on_close());
+      spawn("gumicord-panel", move || on_close());
    }
 
    // SAFETY: on the main thread; `window` is still open and tracked in `OPEN`.
@@ -317,7 +317,7 @@ unsafe fn build(id: u64, title: &str, sections: Vec<PanelSection>, on_close: Opt
    let target = target();
    if target.is_null() {
       if let Some(on_close) = on_close {
-         spawn("sunbird-panel", move || on_close());
+         spawn("gumicord-panel", move || on_close());
       }
       return;
    }
@@ -340,7 +340,7 @@ unsafe fn build(id: u64, title: &str, sections: Vec<PanelSection>, on_close: Opt
       );
       if window.is_null() {
          if let Some(on_close) = on_close {
-            spawn("sunbird-panel", move || on_close());
+            spawn("gumicord-panel", move || on_close());
          }
          return;
       }
@@ -422,7 +422,7 @@ unsafe fn build(id: u64, title: &str, sections: Vec<PanelSection>, on_close: Opt
                      sel(c"buttonWithTitle:target:action:"),
                      ns_string(&button.label),
                      target,
-                     sel(c"sunbirdPanel:"),
+                     sel(c"gumicordPanel:"),
                   );
                   if view.is_null() {
                      continue;
@@ -564,7 +564,7 @@ extern "C" fn panel_clicked(_this: Id, _selector: Sel, sender: Id) {
       .get(&tag)
       .cloned();
    if let Some(action) = action {
-      spawn("sunbird-panel", move || action());
+      spawn("gumicord-panel", move || action());
    }
 }
 
@@ -593,7 +593,7 @@ extern "C" fn window_will_close(_this: Id, _selector: Sel, notification: Id) {
    // SAFETY: the window `build` allocated, which nothing else releases.
    unsafe { send(window as Id, sel(c"autorelease")) };
    if let Some(on_close) = closed.on_close {
-      spawn("sunbird-panel", move || on_close());
+      spawn("gumicord-panel", move || on_close());
    }
 }
 
@@ -602,8 +602,8 @@ fn target() -> Id {
    static TARGET: LazyLock<usize> = LazyLock::new(|| {
       // SAFETY: on the main thread; each IMP matches its ObjC type encoding.
       unsafe {
-         target_object(c"SunbirdPanelTarget", &[
-            (c"sunbirdPanel:", panel_clicked as *const c_void, c"v@:@"),
+         target_object(c"GumiCordPanelTarget", &[
+            (c"gumicordPanel:", panel_clicked as *const c_void, c"v@:@"),
             (
                c"windowShouldClose:",
                window_should_close as *const c_void,

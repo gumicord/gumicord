@@ -769,7 +769,7 @@ fn wrap_scale_fade(
    raw.put(at.element_id + at.element_id_key, instance_id);
    raw.put(
       at.element_id + at.element_id_str,
-      SharedString::from_static("sunbird-modal-scale"),
+      SharedString::from_static("gumicord-modal-scale"),
    );
    raw.put(at.progress, progress);
    raw.put(at.scale_from, MODAL_SCALE_FROM);
@@ -2447,7 +2447,7 @@ fn build_page_body(msym: &ModalSymbols, spec: &PageModalSpec) -> Option<RawDiv> 
             for (btn_idx, b) in buttons.iter().enumerate() {
                row = push_modal_button(
                   row,
-                  &format!("sunbird-modal-btn-{sec_idx}-{btn_idx}"),
+                  &format!("gumicord-modal-btn-{sec_idx}-{btn_idx}"),
                   &b.label,
                   if b.danger {
                      BtnVariant::Critical
@@ -2493,7 +2493,7 @@ fn build_page_body(msym: &ModalSymbols, spec: &PageModalSpec) -> Option<RawDiv> 
             }
             if let Some(code_box) = build_code_box(
                msym,
-               &format!("sunbird-code-{sec_idx}"),
+               &format!("gumicord-code-{sec_idx}"),
                text,
                *monospace,
                *highlight,
@@ -2560,7 +2560,7 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
          let body = build_page_body(msym, &spec);
          let mut footer = Vec::new();
          if let Some(close_btn) = make_modal_button(
-            "sunbird-modal-close",
+            "gumicord-modal-close",
             "Close",
             BtnVariant::Secondary,
             BtnSize::Medium,
@@ -2622,7 +2622,7 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
          }
          let mut footer = Vec::new();
          if let Some(btn) = make_modal_button(
-            "sunbird-edit-cancel",
+            "gumicord-edit-cancel",
             "Cancel",
             BtnVariant::Secondary,
             BtnSize::Medium,
@@ -2631,7 +2631,7 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
             footer.push(btn);
          }
          if let Some(btn) = make_modal_button(
-            "sunbird-edit-copy",
+            "gumicord-edit-copy",
             "Copy Source",
             BtnVariant::Secondary,
             BtnSize::Medium,
@@ -2640,7 +2640,7 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
             footer.push(btn);
          }
          if let Some(btn) = make_modal_button(
-            "sunbird-edit-save",
+            "gumicord-edit-save",
             "Save & Reload",
             BtnVariant::Primary,
             BtnSize::Medium,
@@ -2717,7 +2717,7 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
          }
          let mut footer = Vec::new();
          if let Some(btn) = make_modal_button(
-            "sunbird-url-cancel",
+            "gumicord-url-cancel",
             "Cancel",
             BtnVariant::Secondary,
             BtnSize::Medium,
@@ -2727,7 +2727,7 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
          }
          if !matches!(inst.status, FieldStatus::Working(_))
             && let Some(btn) = make_modal_button(
-               "sunbird-url-install",
+               "gumicord-url-install",
                match inst.target {
                   FieldTarget::Install => "Install Plugin",
                   FieldTarget::Setting(_) => "Save",
@@ -2746,7 +2746,7 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
             FieldTarget::Install => {
                (
                   "Install Plugin from URL".to_owned(),
-                  Some("Paste an https:// URL pointing to a Sunbird .js plugin bundle.".to_owned()),
+                  Some("Paste an https:// URL pointing to a GumiCord .js plugin bundle.".to_owned()),
                )
             },
          };

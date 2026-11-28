@@ -167,7 +167,7 @@ fn ensure_worker() -> &'static mpsc::Sender<PendingClick> {
    WORKER_TX.get_or_init(|| {
       let (tx, rx) = mpsc::channel::<PendingClick>();
       let _ = std::thread::Builder::new()
-         .name("sunbird-msg-act".to_owned())
+         .name("gumicord-msg-act".to_owned())
          .spawn(move || {
             while let Ok(click) = rx.recv() {
                if let Some(engine) = phoenix_runtime::engine() {
@@ -507,7 +507,7 @@ fn append_plugin_actions(
          continue;
       };
       let label_ss = SharedString::from_str(&action.label);
-      let id_str = gpui::intern_str(&format!("sunbird-msg-action-{}", action.id));
+      let id_str = gpui::intern_str(&format!("gumicord-msg-action-{}", action.id));
 
       // A native `MenuItem::Action` with our `Rc<dyn Fn>` click handler, then
       // Discord's `MenuItemProps`, id, optional icon and optional danger color

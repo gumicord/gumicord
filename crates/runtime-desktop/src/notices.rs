@@ -55,7 +55,7 @@ const CURSOR_POINTING_HAND: u8 = 5;
 
 #[derive(Clone)]
 pub struct Notice {
-   /// The plugin that sent it, or Sunbird.
+   /// The plugin that sent it, or GumiCord.
    pub source:    String,
    pub title:     String,
    pub body:      Option<String>,
@@ -97,7 +97,7 @@ fn shown() -> MutexGuard<'static, Vec<Shown>> {
    SHOWN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Turns banners on once the overlay hook is in, and sends Sunbird's own
+/// Turns banners on once the overlay hook is in, and sends GumiCord's own
 /// toasts and notifications to them.
 pub fn enable() {
    if READY.swap(true, Ordering::AcqRel) {
@@ -105,7 +105,7 @@ pub fn enable() {
    }
    std::thread::spawn(expire);
    phoenix_ui_desktop::show_in_app(|title, body| {
-      show(Notice::plain("Sunbird", title, body)).is_some()
+      show(Notice::plain("GumiCord", title, body)).is_some()
    });
 }
 
@@ -313,7 +313,7 @@ fn banner(slot: usize, id: u64, notice: &Notice) -> Option<RawDiv> {
    card = gpui::push_div(card, words);
    if notice.pressable
       && let Some(open) = gpui::build_raw_button(
-         &format!("sunbird-notice-{slot}-open"),
+         &format!("gumicord-notice-{slot}-open"),
          "Open",
          BtnVariant::Primary,
          BtnSize::Small,
