@@ -89,6 +89,8 @@ The bundled plugins live in [`plugins/`](plugins/). CI bundles them with esbuild
 |---|---|
 | [`collapse-channels`](plugins/collapse-channels) | Collapses the channel list to the server rail and brings it back, from a header button or a shortcut |
 | [`desktop-themes`](plugins/desktop-themes) | Live `.theme.css` themes on Desktop Phoenix |
+| [`disable-call-idle`](plugins/disable-call-idle) | Stops the idle timer that dims or disconnects a call you are in (Desktop) |
+| [`font-changer`](plugins/font-changer) | Change Discord's main and code fonts for installed ones (Desktop) |
 | [`hide-composer-buttons`](plugins/hide-composer-buttons) | Hides extra buttons in the message bar (Gift, Voice Message, etc.) |
 | [`no-blocked-messages`](plugins/no-blocked-messages) | Hides messages from blocked (and optionally ignored) users completely |
 | [`no-haptics`](plugins/no-haptics) | Disables haptic feedback and vibration across the app |
@@ -178,6 +180,7 @@ Run `node web/tools/bundle-plugins.ts --out <dir> my-plugin` to bundle one plugi
 | `phoenix.fetch` | HTTP requests to other hosts. |
 | `phoenix.bridge` | Android host modules by number, for low-level work. |
 | `phoenix.themes` | `.theme.css` themes on Desktop Phoenix, when the current build supports them. |
+| `phoenix.fonts` | Swap Discord's main and code fonts for installed ones on Desktop Phoenix, when the current build supports it. |
 
 Good bundled plugins to read next are [`silent-typing`](plugins/silent-typing/src/index.ts) for a four-line request interceptor, [`message-latency`](plugins/message-latency/src/index.ts) for settings with a gateway hook, [`hide-composer-buttons`](plugins/hide-composer-buttons/src/index.ts) for settings that add and remove UI as they change, and [`view-raw`](plugins/view-raw/src/index.ts) for a message action that opens a page.
 

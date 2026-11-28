@@ -14,7 +14,7 @@ Requirement prefix: none (milestones reference requirement IDs)
 | Locators on Phoenix 0.1.0.2208 | Verified | `sigscan check` passes every locator, including `text.font_family: 60`. |
 | Plugin runtime | Implemented | Code and host tests exist; client verification pending. |
 | Theme system | Implemented | Code and parser tests exist; client verification pending. |
-| Font changer | Accepted | Spec and design note written; no implementation yet. |
+| Font changer | Implemented | Upstream `phoenix.fonts` + `font-changer` plugin; Windows verification pending. |
 | Android patching | Implemented | Blocked: the APK for the current build is missing. |
 | macOS and Linux desktop | Implemented | Blocked: no macOS or Linux host for verification. |
 | Updates | Disabled | `SITE` is empty; every check fails closed. |
@@ -68,35 +68,29 @@ Blockers:
 
 ## M2: Font changer on Windows
 
-Status: Next
+Status: Implemented, verification pending
 
-Scope:
+Scope (landed from upstream):
 
-- `text.font_id` locator and `sigscan check` coverage.
-- `fonts.conf`, font file validation, content-addressed copy.
-- `font_id` hook, `add_fonts` registration, family substitution.
-- Appearance card in General & Updates, native font picker, preview, reset,
-  restart.
-- Host tests for config and sfnt parsing.
-- Manual verification on Phoenix 0.1.0.2208.
+- Observe `TextSystem::resolve_font` and rewrite `Font.family`.
+- `phoenix.fonts` API: `supported`, `list` (Windows), `set`, `clear`, with owner
+  tracking.
+- `font-changer` bundled plugin: search installed families, pick, persist in
+  plugin storage, apply live.
+- `resolve_font` locator in `crates/sigs` and `gpui_font` feature health.
 
 Exit criteria:
 
-- `AC-FONT-1` through `AC-FONT-9` checked on Windows.
+- `AC-FONT-1` through `AC-FONT-8` checked on Windows with Phoenix 0.1.0.2208.
 - Emoji, icons, and text shaping checked.
 - The feature reports unsupported when the locator is removed.
-- Evidence recorded in `0005-font-changer.md` and
-  `design/font-changer-windows.md`.
+- Evidence recorded in `0005-font-changer.md`.
 
-Risks:
+Remaining work:
 
-- `add_fonts` ABI or allocator mismatch. Mitigation: validate the vtable and use
-  `alloc_or_oom`; disable on failure.
-- `RwLock` deadlock if `font_id` is called under the state lock. Mitigation:
-  register on the first call before the original locks; test the first layout.
-- Family allow-list incomplete. Mitigation: log family names only, expand after
-  checking each surface.
-- GPUI cache invalidation. Mitigation: restart in v1.
+- `sigscan check` coverage for `resolve_font`.
+- Manual Windows verification and evidence.
+- No font-file installation; the changer picks installed fonts only.
 
 ## M3: Font changer on macOS and Linux
 

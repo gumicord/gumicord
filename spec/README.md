@@ -45,7 +45,7 @@ verification. A host test is not device verification.
 | [0002-architecture.md](0002-architecture.md) | Components, startup, data flow, trust boundaries | Active |
 | [0003-plugin-runtime.md](0003-plugin-runtime.md) | Plugin format, lifecycle, permissions, settings, hooks | Implemented |
 | [0004-theme-system.md](0004-theme-system.md) | `.theme.css` parsing and render-time recoloring | Implemented |
-| [0005-font-changer.md](0005-font-changer.md) | User font selection and UI font replacement | Accepted |
+| [0005-font-changer.md](0005-font-changer.md) | User font selection and UI font replacement | Implemented |
 | [0006-settings-and-onboarding.md](0006-settings-and-onboarding.md) | Settings pages, modals, first-run flow | Implemented |
 | [0007-security-and-privacy.md](0007-security-and-privacy.md) | Credentials, permissions, signing, update trust | Active |
 | [0008-build-test-release.md](0008-build-test-release.md) | Build matrix, tests, verification, release gates | Active |

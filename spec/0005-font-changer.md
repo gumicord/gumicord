@@ -1,275 +1,225 @@
 # Font Changer
 
-Status: Accepted
+Status: Implemented
 Last updated: 2026-11-28
 Applies to: Desktop Phoenix, Windows first
 Requirement prefix: FONT
 
 ## Problem
 
-Phoenix embeds its UI fonts and has no font setting. Users who need a different
-font for readability, accessibility, or preference cannot change it without
-patching the binary. A font changer must replace UI text reliably, keep emoji
-and icon glyphs working, survive a restart, and never leave the client unable
-to draw text.
+Phoenix embeds its UI fonts (`gg sans`, `gg sans mono`, `ABC Ginto`) and has no
+font setting. Users who need a different font for readability, accessibility, or
+preference cannot change it without patching the binary. GumiCord swaps the
+requested family for an installed system font at text-layout time, so the change
+is live, needs no restart, and resets cleanly.
 
 ## Goals
 
-- `FONT-1` A user can choose a font file from Settings and apply it to Phoenix's
-  UI text.
-- `FONT-2` The choice persists across restarts and can be reset to Phoenix's
-  stock fonts.
-- `FONT-3` Emoji, symbol glyphs, and icon fonts keep rendering correctly.
-- `FONT-4` Text shaping, weights, and fallback for missing glyphs keep working.
-- `FONT-5` A malformed, missing, or unsupported font file is rejected with a
-  visible message and the stock font stays in use.
-- `FONT-6` The feature is built into GumiCord, not a plugin, so it works with
-  all plugins disabled.
-- `FONT-7` A Phoenix build where the text-system hook cannot be found reports
-  the feature as unsupported instead of crashing.
-- `FONT-8` Font files and settings stay local. Nothing is uploaded or logged.
+- `FONT-1` A user can choose a main font and a code font from the fonts
+  installed on their system.
+- `FONT-2` The choice applies live, without a restart, the next time text is
+  laid out.
+- `FONT-3` The choice persists across restarts and can be reset to Phoenix's
+  fonts.
+- `FONT-4` Emoji, symbol glyphs, and icon fonts keep rendering correctly,
+  because only text families are substituted.
+- `FONT-5` A build whose text system cannot be hooked reports the feature as
+  unsupported instead of crashing.
+- `FONT-6` The font changer is a thin plugin over a native `phoenix.fonts` API.
+  The API is always present; the plugin supplies the search-and-pick UI.
+- `FONT-7` Font names and settings stay local. Nothing is uploaded or logged.
 
 ## Non-goals
 
-- Changing font size, line height, letter spacing, or text scaling. Those are
-  separate accessibility features.
+- Installing a font file. The changer picks from fonts already installed in the
+  operating system. Shipping or parsing `.ttf`/`.otf` files is out of scope.
+- Changing font size, line height, letter spacing, or text scaling.
 - Per-channel, per-guild, or per-plugin fonts.
 - Downloading fonts from the network.
-- A font marketplace or a system font browser in the first milestone.
-- Changing mobile fonts in the first milestone. See the platform table.
-- Bypassing font licensing. The user supplies the font file.
+- Substituting emoji, icon, or symbol families.
+- Mobile fonts in this milestone. See the platform table.
 
 ## User experience
 
-The font changer lives in Settings -> GumiCord -> General & Updates, in an
-Appearance card. It is a built-in section, not a plugin page, so it remains
-available when every plugin is off.
+The `font-changer` bundled plugin adds two settings on its page in
+Settings -> GumiCord:
 
-| Control | Behavior |
-|---|---|
-| Current font | Shows "Default" or the family name read from the selected file. |
-| Choose font file... | Opens the native file picker filtered to `.ttf`, `.otf`, `.ttc`, `.otc`. |
-| Preview | Renders a short sample in the selected font without applying it globally. |
-| Reset | Removes the selection and restores Phoenix's fonts on the next start. |
-| Restart now | Restarts Phoenix through the existing GumiCord launcher so the change takes effect. |
-| Status | Shows "Applies after restart", "Unsupported on this build", or a specific error. |
+| Setting | Type | Behavior |
+|---|---|---|
+| Main font | text | Type a search; the plugin matches installed families and stores the pick. Empty restores Phoenix's main font. |
+| Code font | text | Same, for `gg sans mono` (code blocks). Empty restores Phoenix's code font. |
 
-Accessibility ids:
+Typing a search does not apply immediately. The plugin searches
+`phoenix.fonts.list()`, and:
 
-- `gumicord-font-choose`
-- `gumicord-font-reset`
-- `gumicord-font-status`
-- `gumicord-font-preview`
+- An exact case-insensitive match is applied at once.
+- Several matches open a choose dialog (up to 30 shown); picking one applies it.
+- No match shows a "No fonts found" dialog and changes nothing.
+- Clearing the field deletes the stored pick and restores Phoenix's font.
 
-The first milestone applies a font after a restart. GPUI caches font ids and
-shaped text, so changing the family under a live client would require clearing
-caches that the runtime does not own. A restart is predictable and keeps the
-first version small. Live apply is a later milestone.
+The chosen family name is stored in the plugin's `phoenix.storage` under `main`
+and `mono`. On load the plugin calls `phoenix.fonts.set` with the stored names,
+so the choice survives a restart. The change is visible as soon as GPUI lays out
+text again, usually the next frame or scroll.
 
-## Font pipeline
+Unloading or disabling the plugin clears the fonts and restores Phoenix's,
+because `phoenix.fonts` tracks the owning plugin the same way `phoenix.themes`
+does.
 
-1. **Pick.** The native picker returns a path. Only a regular file with an
-   accepted extension is allowed.
-2. **Read.** Read at most 64 MiB. A larger file is rejected before parsing.
-3. **Validate.** Check the sfnt signature and table directory bounds. Read the
-   `name` table for a family name (name ID 1, Windows Unicode or Macintosh
-   Roman record). A file with no usable family name is rejected.
-4. **Copy.** Copy the bytes to `home/fonts/<sha256>.<ext>`. The content hash
-   deduplicates repeated picks. The original file may be moved or deleted
-   afterwards without breaking the setting.
-5. **Persist.** Write `home/fonts.conf` atomically.
-6. **Restart.** On the next start, the runtime loads the font before the first
-   UI text is laid out.
-7. **Register.** Add the font bytes to DirectWrite's custom font collection.
-8. **Substitute.** When GPUI asks for a UI text family, use the user family
-   instead. Leave emoji, symbol, and icon families alone.
+## API
 
-## Configuration
+`phoenix.fonts` is present on desktop builds. It needs no permission, like
+`phoenix.themes` and `phoenix.spotify`.
 
-`home/fonts.conf` is a small `key=value` file, matching `launcher.conf` so it
-stays readable without a parser dependency:
-
-```text
-enabled=true
-family=JetBrains Mono
-file=fonts/9f2c1a...e7.ttf
-original_name=JetBrainsMono-Regular.ttf
+```ts
+interface Fonts {
+  supported(): boolean;
+  list?(): string[];                         // Windows only
+  set(fonts: { main?: string; mono?: string }): void;
+  clear(): void;
+}
 ```
 
-Rules:
+- `supported()` is true when the text system was hooked on this build.
+- `list()` returns installed families by their English name, sorted. It is
+  Windows only and absent elsewhere.
+- `set({ main, mono })` substitutes the two roles. An empty or missing field
+  keeps Phoenix's font for that role.
+- `clear()` restores both roles.
 
-- `enabled` is `true` or `false`.
-- `family` is the family name read from the font's `name` table. It is used for
-  display and for the substitution target.
-- `file` is relative to GumiCord's home. Absolute paths and `..` components are
-  rejected.
-- `original_name` is display-only. It is never used to open a file.
-- A missing or unreadable `file` disables the setting and logs a warning with
-  the path, not the file contents.
-- The file is written to a temporary sibling and renamed, so a crash cannot
-  leave a half-written config.
+## Substitution
 
-## Family substitution
+The runtime observes GPUI's `TextSystem::resolve_font(&self, font: &Font)` on
+entry, before GPUI's caches. It reads the requested `Font.family` (the first
+field, a `SharedString`) and rewrites it:
 
-Phoenix requests several families. The first milestone substitutes an
-allow-list of UI text families:
+| Requested family | Role | Replaced by |
+|---|---|---|
+| `gg sans mono` | Code | the `mono` choice |
+| `gg sans`, `ABC Ginto` | Main | the `main` choice |
 
-- `.SystemUIFont`
-- `gg sans`
-- `Discord`
-- `Noto Sans`
+Only these families are substituted. Every other family, including emoji
+(`Segoe UI Emoji`, `Noto Color Emoji`, `Apple Color Emoji`), symbols, and icon
+fonts (`Segoe Fluent Icons`, `Segoe MDL2 Assets`, `ic_mana`), is left untouched,
+so glyphs and icons keep working. The rest of the `Font` (weight, style,
+features, fallbacks) is preserved; only the family changes. DirectWrite then
+selects the nearest face in the chosen family and falls back normally for
+missing glyphs.
 
-The list is expanded only after observing a family in a debug log and
-confirming that replacing it does not break a UI surface. Families that must
-never be substituted:
+A family the system cannot find falls back to GPUI's UI font, exactly as GPUI
+does for any unknown family.
 
-- Emoji: `Segoe UI Emoji`, `Noto Color Emoji`, `Apple Color Emoji`,
-  `Twemoji Mozilla`.
-- Symbols and icons: `Segoe UI Symbol`, `Segoe Fluent Icons`,
-  `Segoe MDL2 Assets`, `Font Awesome`, `Material Icons`, `ic_mana`.
-- Monospace families used by code blocks, unless a future setting explicitly
-  opts in.
+## Persistence
 
-The substitution preserves the rest of the `Font`: weight, style, features, and
-fallbacks. DirectWrite selects the nearest face in the user family. If the user
-font has only a regular face, bold text uses that face instead of a synthesized
-bold; the spec accepts this for v1 and notes it in the UI only if it looks
-wrong.
-
-If the user font lacks a glyph, DirectWrite's normal fallback stack handles it,
-including color emoji. The user font does not need to cover every script.
+There is no `fonts.conf` and no font file copy. The `font-changer` plugin owns
+persistence through `phoenix.storage` (`home/storage/font-changer.json`). The
+runtime only holds the active substitution in memory. This keeps the runtime
+free of font-file handling and lets the plugin evolve its UI without a runtime
+change.
 
 ## Platform behavior
 
 | Platform | Mechanism | Status |
 |---|---|---|
-| Windows | DirectWrite custom font collection plus a `font_id` hook | First milestone |
-| macOS | CoreText font descriptor substitution in GPUI's macOS text system | Planned |
-| Linux | fontdb/fontconfig family substitution in GPUI's Linux text system | Planned |
-| Android | UI-op `font` prop or native text attributes | Deferred |
-| iOS | UIKit font attributes through the UI-op bridge | Deferred |
+| Windows x86-64 | Observe `TextSystem::resolve_font`, rewrite `Font.family` | Implemented |
+| Windows arm64 | Not hooked | Unsupported |
+| macOS | Not hooked | Unsupported |
+| Linux | Not hooked | Unsupported |
+| Android | Not hooked | Deferred |
+| iOS | Not hooked | Deferred |
 
-On platforms without an adapter, the Appearance card shows "Not available on
-this platform yet" and the rest of GumiCord is unaffected. The setting file is
-not written.
+`is_supported()` is gated on `target_arch = "x86_64"` and the hook being
+installed. On other targets the API is present but `supported()` is false, the
+plugin logs that fonts cannot be changed, and nothing is substituted.
 
 ## Failure modes
 
 | Condition | What the user sees | What the system does |
 |---|---|---|
-| File too large | "Font file is too large (max 64 MiB)." | Rejects before reading the whole file. |
-| Not a font | "This file is not a supported font." | Rejects on the sfnt signature or table bounds. |
-| No family name | "This font has no usable family name." | Rejects and keeps the previous setting. |
-| File deleted after selection | "The selected font file is missing." | Falls back to stock fonts and leaves the setting visible so it can be reset. |
-| DirectWrite rejects the font | "Phoenix could not load this font." | Keeps stock fonts; logs the family and error, not the bytes. |
-| Hook not found | "Font changing is not supported on this Phoenix build." | Feature health records the miss; stock fonts stay. |
-| Unsupported platform | "Not available on this platform yet." | Card is disabled. |
-| Restart not available | "Restart Phoenix to apply." | The user restarts manually; the setting is already saved. |
+| Build without the hook | Plugin logs "this Discord build's fonts can't be changed". | `supported()` is false; no substitution. |
+| Locator miss | Patch Health lists `gpui_font`. | The feature stays off; stock fonts remain. |
+| Unknown family name typed | Choose dialog or no-op. | Falls back to GPUI's UI font, as for any unknown family. |
+| Plugin unloaded | Phoenix's fonts return. | Owner check clears the substitution. |
+| Second plugin sets fonts | The newer plugin owns the substitution. | The first plugin no longer owns it. |
+| A panic while rewriting | Text still draws. | The hook wraps the rewrite in `catch_unwind`. |
 
 ## Security and privacy
 
-- Font files are untrusted input. The parser validates bounds and never
-  panics. A malformed file returns an error.
-- The file is copied under a content hash. The original path is not persisted
-  beyond `original_name`, and no file outside GumiCord's home is opened after
-  the picker returns.
-- Font bytes are never logged, uploaded, or sent to a plugin.
-- The feature does not need the network, Discord's API, or a plugin permission.
-- A font file can be large; the 64 MiB cap bounds memory and parse time.
+- Font names come from the OS font collection and the plugin's own storage.
+  They are not logged and not uploaded.
+- The hook reads only the `Font.family` field of a live `&Font` and writes a
+  static `SharedString` back. It never reads message content or account data.
+- The rewrite is bounded: family text longer than 256 bytes is ignored, and the
+  whole rewrite runs under `catch_unwind` so a malformed value cannot unwind
+  into the text system.
+- No new permission is introduced. `phoenix.fonts` is always present and only
+  changes local rendering.
 
 See `0007-security-and-privacy.md`.
 
-## Plugin API
-
-There is no `phoenix.fonts` API in the first milestone. A plugin-accessible font
-setter would be a capability that can change every surface of the client, and
-the permission model has no `fonts` permission yet. The built-in settings
-section covers the user-facing requirement.
-
-If a plugin API is added later, it should:
-
-- Require a new `fonts` permission.
-- Expose only `supported()`, `current()`, `list()`, and `apply(id)` over files
-  already in `home/fonts`, not arbitrary paths.
-- Never expose raw file bytes or the ability to read arbitrary files.
-
 ## Acceptance criteria
 
-- `AC-FONT-1` Choosing a valid `.ttf` shows its family name, writes
-  `fonts.conf`, and after a restart the main UI text uses that family.
-- `AC-FONT-2` Reset removes the selection and the next start uses Phoenix's
-  stock fonts.
-- `AC-FONT-3` Color emoji still render in color with a user font selected.
-- `AC-FONT-4` A malformed file is rejected with a message and the client keeps
-  drawing stock text.
-- `AC-FONT-5` Deleting the copied font file makes the next start fall back to
-  stock fonts without a crash.
-- `AC-FONT-6` A build without the hook reports the feature as unsupported in
-  the Appearance card and in Patch Health.
-- `AC-FONT-7` `fonts.conf` rejects absolute paths and `..` components.
-- `AC-FONT-8` No font bytes, file contents, or account data appear in logs.
-- `AC-FONT-9` The settings section is reachable with every plugin disabled.
+- `AC-FONT-1` Picking an installed main font changes UI text live, without a
+  restart.
+- `AC-FONT-2` Clearing the setting restores Phoenix's main font.
+- `AC-FONT-3` Color emoji and icons are unchanged with a substituted font.
+- `AC-FONT-4` The choice survives a restart through the plugin's storage.
+- `AC-FONT-5` A build without the hook reports `supported() === false` and the
+  plugin logs that fonts cannot be changed.
+- `AC-FONT-6` Unloading the `font-changer` plugin restores Phoenix's fonts.
+- `AC-FONT-7` `list()` returns sorted English family names on Windows and is
+  absent elsewhere.
+- `AC-FONT-8` No font name, file content, or account data appears in logs.
 
 ## Test plan
 
 ### Host tests
 
-- Config parsing and writing: missing keys, unknown keys, CRLF, absolute paths,
-  `..`, empty values.
-- sfnt validation: TrueType, OpenType/CFF, TTC, truncated header, table offset
-  past the end, missing `name`, name with no family record.
-- Family extraction: Windows Unicode, Macintosh Roman, UTF-16BE, empty string.
-- Size cap and extension checks.
-- Path containment for `home/fonts`.
+- `gpui_font::dwrite::families` parsing against a live factory (manual, Windows).
+- `Role::of` classification for `gg sans`, `gg sans mono`, `ABC Ginto`, and an
+  unrelated family.
+- The `SharedString` inline/static/arc text reader with short and long families.
+- Owner tracking: set, replace, clear, unload owner, unload non-owner.
 
 ### Locator and build checks
 
-- A `text.font_id` locator in `crates/sigs/src/desktop.rs` finds the DirectWrite
-  `font_id` function on the installed build.
-- `sigscan check` passes every locator, including the new one.
-- The design note `design/font-changer-windows.md` records the observed build
-  and the validation shape. No hardcoded RVA is used at runtime.
+- `sigscan check` covers `resolve_font`: it finds the function from the
+  `failed to resolve font` panic string and its caller.
+- Clippy clean on the host and `x86_64-pc-windows-gnu`.
 
 ### Client checks
 
 On Windows with Phoenix 0.1.0.2208:
 
-1. Pick a distinctive font such as a monospace or rounded family.
-2. Confirm the preview changes before restart.
-3. Restart through GumiCord.
-4. Check the channel list, message text, composer, Settings, and a modal.
-5. Confirm emoji and icons are unchanged.
-6. Reset and restart; confirm the stock font returns.
-7. Select a malformed file and confirm the error and stock text.
-8. Delete the copied file and restart; confirm the fallback.
+1. Open the `font-changer` plugin page.
+2. Search for a distinctive installed font, pick it, confirm the main text
+   changes live.
+3. Pick a code font, confirm code blocks change.
+4. Confirm emoji and icons are unchanged.
+5. Clear both, confirm Phoenix's fonts return.
+6. Restart, confirm the choice persisted (or was cleared).
+7. Disable the plugin, confirm the fonts return.
 
-Record the build number, the family name, and the surfaces checked. Do not
-capture private message content in screenshots.
+Record the build number, the families chosen, and the surfaces checked. Do not
+capture private message content.
 
 ## Open questions
 
-- Is a restart acceptable for the first release, or is live apply required? The
-  current answer is restart, because GPUI's caches are not ours to clear.
-- Should the allow-list grow to every non-emoji family, or stay a small list of
-  known UI families? The small list is safer until each surface is checked.
-- How should a variable font's named instances map to Phoenix's weights?
-  DirectWrite picks the nearest axis position; a weight mapping UI may be
-  needed later.
-- Should TTC files let the user choose a face, or always use the first family?
-- Which platform is next after Windows: macOS or Linux? That depends on
-  available hardware for verification.
-- Is a `fonts` permission worth adding for plugins, or does the built-in
-  setting cover every use case?
+- Should macOS and Linux get adapters that hook their platform text systems the
+  same way? That needs hardware and a per-platform design note.
+- Should `list()` exist on macOS and Linux, or only where DirectWrite is used?
+- Should the plugin cap the choose dialog beyond 30 matches, or page through
+  them?
+- Is a runtime-owned persistence path needed, or is plugin storage enough?
 
 ## Implementation map
 
 | Path | Role |
 |---|---|
-| `crates/runtime-desktop/src/fonts.rs` | Config, validation, font registration, family substitution. |
-| `crates/runtime-desktop/src/gpui.rs` | Host allocator and `SharedString` helpers used by the hook. |
-| `crates/runtime-desktop/src/gpui.rs` settings page | Appearance card and actions. |
-| `crates/runtime-desktop/src/lib.rs` | `feature("font_changer", ...)` registration. |
-| `crates/sigs/src/desktop.rs` | `text.font_id` locator. |
-| `crates/ui-desktop/src/lib.rs` | `pick_font_file()` native picker. |
-| `crates/runtime-desktop/src/restart.rs` | "Restart now" path. |
-| `spec/design/font-changer-windows.md` | DirectWrite hook design and observed build data. |
+| `crates/runtime-desktop/src/gpui_font.rs` | `resolve_font` observer, family rewrite, DirectWrite family enumeration. |
+| `crates/runtime-desktop/src/js/fonts.rs` | `phoenix.fonts` API and plugin ownership. |
+| `crates/runtime-desktop/src/lib.rs` | `feature("gpui_font", ...)` registration. |
+| `crates/sigs/src/desktop.rs` | `resolve_font` locator. |
+| `plugins/font-changer/` | Bundled search-and-pick plugin. |
+| `crates/runtime/phoenix.d.ts` | `Fonts` interface. |
+| `spec/design/font-changer-windows.md` | `resolve_font` hook design and observed build data. |

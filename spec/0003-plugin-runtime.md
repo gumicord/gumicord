@@ -186,6 +186,12 @@ The exact members are in `crates/runtime/phoenix.d.ts`. Platform support is
 marked with `?`; a plugin must check before calling an optional member. A
 desktop-only member is absent on mobile and the reverse.
 
+Three optional desktop APIs need no permission and follow the same
+present-or-absent rule: `phoenix.themes` (`.theme.css` recoloring, see `0004`),
+`phoenix.fonts` (swap the main and code UI fonts, see `0005`), and
+`phoenix.spotify` (turn off specific Spotify behaviors). Each is left out or
+reports `supported() === false` on builds where its hook is missing.
+
 ## Errors and isolation
 
 - A bundle that throws during evaluation is marked `Failed(error)` and stays
