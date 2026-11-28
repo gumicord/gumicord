@@ -280,7 +280,12 @@ mod linux {
    /// Builds clip pipelines without `vapostproc`, whose frames fail on some VA
    /// drivers and freeze the clip.
    fn skip_va_scaler(image: &Image<'static>) {
-      let skip = match desktop::va_scaler_lookup(image) {
+      let skip = if crate::X86_CODE {
+         desktop::va_scaler_lookup(image)
+      } else {
+         phoenix_sigs::macos::va_scaler_lookup(image)
+      };
+      let skip = match skip {
          Ok(skip) => skip,
          Err(err) => {
             log::warn!("desktop video: {err}, clips keep vapostproc");
@@ -289,7 +294,7 @@ mod linux {
       };
       // SAFETY: rewrites one branch to its unconditional form, from `prepare`
       // before Discord's threads run.
-      match unsafe { image.write_code(skip.at, skip.patch) } {
+      match unsafe { image.write_code(skip.at, &skip.patch[..skip.len]) } {
          Ok(()) => log::info!("desktop video: skipping vapostproc @ {:#x}", skip.at),
          Err(err) => log::warn!("desktop video: {err}"),
       }

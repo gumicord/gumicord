@@ -2881,7 +2881,9 @@ pub fn wayland_frame(image: &Image<'_>) -> Found<WaylandFrame> {
 #[derive(Clone, Copy, Debug)]
 pub struct VaScalerSkip {
    pub at:    usize,
-   pub patch: &'static [u8],
+   /// The first `len` bytes are written.
+   pub patch: [u8; 4],
+   pub len:   usize,
 }
 
 /// The `jne` before the `vapostproc` lookup that jumps where a failed lookup
@@ -2911,14 +2913,15 @@ pub fn va_scaler_lookup(image: &Image<'_>) -> Found<VaScalerSkip> {
             return None;
          }
          // `jne rel8` becomes `jmp rel8`, `jne rel32` a `nop` and `jmp rel32`.
-         let patch: &'static [u8] = match image.read(skip.addr, 2)? {
-            [0x75, _] => &[0xEB],
-            [0x0F, 0x85] => &[0x90, 0xE9],
+         let (patch, len) = match image.read(skip.addr, 2)? {
+            [0x75, _] => ([0xEB, 0, 0, 0], 1),
+            [0x0F, 0x85] => ([0x90, 0xE9, 0, 0], 2),
             _ => return None,
          };
          Some(VaScalerSkip {
             at: skip.addr,
             patch,
+            len,
          })
       })
       .collect::<Vec<_>>();

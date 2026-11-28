@@ -1663,6 +1663,75 @@ pub fn access_enforced(image: &Image<'_>, read: usize) -> Found<usize> {
    }
 }
 
+/// [`crate::desktop::va_scaler_lookup`] for Linux arm64.
+///
+/// The clip pipeline looks `vapostproc` up through a stub, `adrp x0, name;
+/// add x0, ..; br x8`, with gst's lookup in `x8`. The branch before the call
+/// skips the lookup, and a failed one takes `cbz x0` to the same place:
+/// `tbnz w, #0, skip; ldr x8, [gst, #find]; bl stub; cbz x0, skip`. The skip
+/// becomes `b skip`.
+pub fn va_scaler_lookup(image: &Image<'_>) -> Found<crate::desktop::VaScalerSkip> {
+   const BEFORE: usize = 4;
+   const AFTER: usize = 6;
+   let names = image
+      .find_bytes(b"\0vapostproc\0")
+      .into_iter()
+      .map(|text| text + 1)
+      .collect::<Vec<_>>();
+   // The load sits in the pipeline builder or in a stub it calls.
+   let mut sites = Vec::new();
+   for (load, _) in refs_to(image, &names) {
+      sites.push(load);
+      if let Some((start, end)) = image.function_bounds(load)
+         && end - start <= 4 * 4
+      {
+         sites.extend(refs_to(image, &[start]).into_iter().map(|(call, _)| call));
+      }
+   }
+   let skip_target = |insn: Insn| {
+      match insn {
+         Insn::BCond { target, .. } | Insn::Cbz { target, .. } | Insn::Tbz { target, .. } => {
+            Some(target)
+         },
+         _ => None,
+      }
+   };
+   let mut skips = sorted(
+      sites
+         .into_iter()
+         .filter_map(|site| {
+            let (_, code) = arm64::function(image, site)?;
+            let at = code.iter().position(|&(pc, _)| pc == site)?;
+            let (skip, target) = code[at.saturating_sub(BEFORE)..at]
+               .iter()
+               .rev()
+               .find_map(|&(pc, insn)| skip_target(insn).map(|target| (pc, target)))?;
+            let fails = code[at + 1..code.len().min(at + 1 + AFTER)]
+               .iter()
+               .find_map(|&(_, insn)| {
+                  match insn {
+                     Insn::Cbz {
+                        rt: 0,
+                        nonzero: false,
+                        target,
+                     } => Some(target),
+                     _ => None,
+                  }
+               })?;
+            (fails == target).then_some((skip, target))
+         })
+         .collect(),
+   );
+   skips.dedup();
+   let (at, target) = one("VA scaler lookup", &skips)?;
+   let b = crate::locate::arm64_b(at, target)?;
+   Ok(crate::desktop::VaScalerSkip {
+      at,
+      patch: b.to_le_bytes(),
+      len: 4,
+   })
+}
+
 /// `mov w0, #0; ret`: returns `false` from `pages_under_frame`.
 pub const PAGES_OVER_FRAME: [u8; 8] = [0x00, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6];
 

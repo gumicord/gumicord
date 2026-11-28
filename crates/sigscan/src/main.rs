@@ -730,6 +730,10 @@ fn check(
                "access enforced",
                phoenix_sigs::locate::elf_access_enforced(ix).map(|func| at(func.start)),
             );
+            report(
+               "va scaler",
+               phoenix_sigs::macos::va_scaler_lookup(image).map(|skip| at(skip.at)),
+            );
          }
       },
       Machine::Aarch64 if macho => {
