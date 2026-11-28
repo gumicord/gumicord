@@ -1048,6 +1048,8 @@ declare namespace Phoenix {
     readonly themes?: Themes;
     /// Spotify behaviors to turn off, on Desktop Phoenix.
     readonly spotify?: Spotify;
+    /// Discord's fonts swapped for installed ones on Desktop Phoenix.
+    readonly fonts?: Fonts;
   }
 
   /// Each method is absent when this build's code for it was not found. The change applies while
@@ -1058,6 +1060,19 @@ declare namespace Phoenix {
     /// The Spotify activity stays in your presence while you are idle. Discord's setting for
     /// showing Spotify still applies.
     keepActivityWhenIdle?(): Remover;
+  }
+
+  /// Installed font family names, like `"Pretendard"`. An empty or missing one keeps Discord's.
+  /// A family the system doesn't have falls back to its UI font. Unloading the plugin that set
+  /// them brings back Discord's.
+  interface Fonts {
+    /// Whether this Discord build's text system could be hooked.
+    supported(): boolean;
+    /// Installed families by their English name, sorted. Windows only.
+    list?(): string[];
+    /// `main` replaces gg sans and ABC Ginto, `mono` replaces gg sans mono (code blocks).
+    set(fonts: { main?: string; mono?: string }): void;
+    clear(): void;
   }
 
   interface InstalledTheme {
@@ -1242,6 +1257,10 @@ declare namespace Phoenix {
     /// Reactions and the rest keep the lock, and nothing else about Nitro changes. Desktop has no
     /// picker presses to report: the handler is never called there, only the unlock applies.
     onEmojiPick(handler: (emojiId: string, ctx: UiContext) => string | void): Remover;
+    /// Runs when a sticker is pressed in the picker under the message box, with its id. Return
+    /// `true` to take the press, so Phoenix neither sends the sticker nor shows a Nitro ad, or
+    /// nothing to leave it to Phoenix. Desktop has no picker presses to report.
+    onStickerPick(handler: (stickerId: string, ctx: UiContext) => boolean | void): Remover;
   }
 
   /// `channelId` is the open channel, `reply` posts a local message there.
@@ -1525,10 +1544,14 @@ declare namespace Phoenix {
     /// function to restore it. Desktop only knows `"composer.gift"`.
     hide(accessibilityId: string): Remover;
     /// Hides the count of pending friend requests (the DM list's Friends row, the inbox's Friends
-    /// tab and their share of the Home button's count) or message requests (the DM list's
-    /// Message Requests row) until the returned function runs. The requests themselves stay
-    /// listed. Desktop only.
+    /// tab, the Friends page's Pending tab and their share of the Home button's count) or message
+    /// requests (the DM list's Message Requests row) until the returned function runs. The
+    /// requests themselves stay listed. Desktop only.
     hideCount?(count: "friendRequests" | "messageRequests"): Remover;
+    /// Turns off Desktop Phoenix's solo DM call disconnect after 3 minutes (`"dmCall"`) or the
+    /// guild AFK move and disconnect (`"guildAfk"`) until the returned function runs. Windows and
+    /// Linux only.
+    disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
     /// Collapses the channel sidebar to the server rail until the returned function runs, the
     /// way Discord's member list toggle hides members. The width the user dragged it to comes
     /// back on restore. Available on Windows Desktop Phoenix builds with a recognized sidebar.

@@ -51,9 +51,9 @@ use rquickjs::{
 };
 
 #[cfg(target_arch = "x86_64")]
-use crate::counts::{
+use crate::call_idle::{
    self,
-   Count,
+   Timer,
 };
 use crate::{
    accessories::{
@@ -64,6 +64,10 @@ use crate::{
    context_menu::{
       self,
       ActionMeta,
+   },
+   counts::{
+      self,
+      Count,
    },
    double_click,
    emoji,
@@ -1512,8 +1516,8 @@ pub fn press_notice(id: u64) {
    });
 }
 
-/// Wires desktop `phoenix.ui`, `phoenix.messages.onSend` / `onEmojiPick`, and
-/// `phoenix.commands` onto the plugin's API objects.
+/// Wires desktop `phoenix.ui`, `phoenix.messages.onSend` / `onEmojiPick` /
+/// `onStickerPick`, and `phoenix.commands` onto the plugin's API objects.
 pub fn desktop_patch_api<'js>(
    ctx: &Ctx<'js>,
    plugin: &str,
@@ -1536,6 +1540,12 @@ pub fn desktop_patch_api<'js>(
          move |ctx: Ctx<'js>, _function: Opt<Value<'js>>| on_emoji_pick(&ctx, &name),
       )?,
    )?;
+   messages.set(
+      "onStickerPick",
+      Function::new(ctx.clone(), |ctx: Ctx<'js>, _function: Opt<Value<'js>>| {
+         noop_handle(&ctx)
+      })?,
+   )?;
    let commands = Object::new(ctx.clone())?;
    commands.set(
       "register",
@@ -1548,6 +1558,7 @@ pub fn desktop_patch_api<'js>(
       Function::new(ctx.clone(), |ctx: Ctx<'js>| rquickjs::Array::new(ctx))?,
    )?;
    api.set("commands", commands)?;
+   api.set("fonts", crate::js::fonts::object(ctx, plugin)?)?;
    api.set("themes", crate::js::themes::object(ctx, plugin)?)?;
    api.set("spotify", spotify_object(ctx, plugin)?)?;
    api.set("ui", desktop_ui_object(ctx, plugin)?)
@@ -1586,6 +1597,14 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
       "hideCount",
       Function::new(ctx.clone(), move |ctx: Ctx<'js>, name: String| {
          hide_count(&ctx, &count_owner, &name)
+      })?,
+   )?;
+
+   let idle_owner = plugin.to_owned();
+   ui.set(
+      "disableCallIdle",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, name: String| {
+         disable_call_idle(&ctx, &idle_owner, &name)
       })?,
    )?;
 
@@ -1880,7 +1899,6 @@ fn on_emoji_pick<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<Function
 }
 
 /// `phoenix.ui.hideCount`, until the returned remover runs.
-#[cfg(target_arch = "x86_64")]
 fn hide_count<'js>(ctx: &Ctx<'js>, plugin: &str, name: &str) -> rquickjs::Result<Function<'js>> {
    static NEXT_HIDE: AtomicU64 = AtomicU64::new(1);
 
@@ -1907,9 +1925,45 @@ fn hide_count<'js>(ctx: &Ctx<'js>, plugin: &str, name: &str) -> rquickjs::Result
    })
 }
 
-/// macOS has no pending count locators yet, so the counts stay.
+/// `phoenix.ui.disableCallIdle`, until the returned remover runs.
+#[cfg(target_arch = "x86_64")]
+fn disable_call_idle<'js>(
+   ctx: &Ctx<'js>,
+   plugin: &str,
+   name: &str,
+) -> rquickjs::Result<Function<'js>> {
+   static NEXT_HOLD: AtomicU64 = AtomicU64::new(1);
+
+   let timer = name.parse::<Timer>().map_err(|()| {
+      Exception::throw_type(
+         ctx,
+         &format!("unknown call idle timer {name:?}, expected \"dmCall\" or \"guildAfk\""),
+      )
+   })?;
+   let Some(registry) = ctx.userdata::<Desktop<'js>>() else {
+      return noop_handle(ctx);
+   };
+   let hold = NEXT_HOLD.fetch_add(1, Ordering::Relaxed);
+   let mut off = registry.idle_off.borrow_mut();
+   off.push((hold, plugin.to_owned(), timer));
+   call_idle::turn_off(off.iter().map(|&(.., timer)| timer));
+   Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+      let Some(registry) = ctx.userdata::<Desktop<'js>>() else {
+         return;
+      };
+      let mut off = registry.idle_off.borrow_mut();
+      off.retain(|&(held, ..)| held != hold);
+      call_idle::turn_off(off.iter().map(|&(.., timer)| timer));
+   })
+}
+
+/// The poll shims are x86-64, so macOS keeps the timers.
 #[cfg(not(target_arch = "x86_64"))]
-fn hide_count<'js>(ctx: &Ctx<'js>, _plugin: &str, _name: &str) -> rquickjs::Result<Function<'js>> {
+fn disable_call_idle<'js>(
+   ctx: &Ctx<'js>,
+   _plugin: &str,
+   _name: &str,
+) -> rquickjs::Result<Function<'js>> {
    noop_handle(ctx)
 }
 

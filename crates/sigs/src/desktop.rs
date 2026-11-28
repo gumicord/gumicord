@@ -797,142 +797,6 @@ pub fn notification_gate(image: &Image<'_>) -> Found<usize> {
    }
 }
 
-/// The id the DM list gives its pending friend requests badge.
-pub const FRIENDS_BADGE: &[u8] = b"dm-friends-badge";
-/// The id the DM list gives its message requests badge.
-pub const MESSAGE_REQUESTS_BADGE: &[u8] = b"dm-message-requests-badge";
-
-/// What draws Phoenix's pending friend and message request counts.
-#[derive(Clone, Debug)]
-pub struct PendingCounts {
-   /// The DM list's row badge, `fn(out, id: &str, count: u32, _, _) -> out`,
-   /// which draws [`FRIENDS_BADGE`] and [`MESSAGE_REQUESTS_BADGE`] only. Linux
-   /// builds give each id its own copy of it.
-   pub badges:          Vec<usize>,
-   /// `u32 f(&RelationshipStore)`, the incoming friend and game friend
-   /// requests the DM list's Friends row and the inbox's Friends tab show.
-   pub friend_requests: usize,
-}
-
-/// The DM list draws both badges through one builder, each call just after the
-/// `lea` of its id. The friends count comes from the call whose `eax` the
-/// count argument was copied from.
-pub fn pending_counts(image: &Image<'_>) -> Found<PendingCounts> {
-   let (friends_call, badge) = badge_call(image, FRIENDS_BADGE)?;
-   let (_, requests_badge) = badge_call(image, MESSAGE_REQUESTS_BADGE)?;
-   let badges = if badge == requests_badge {
-      vec![badge]
-   } else if same_shape(image, badge, requests_badge) {
-      vec![badge, requests_badge]
-   } else {
-      return Err(format!(
-         "the DM badges are drawn by {badge:#x} and {requests_badge:#x}"
-      ));
-   };
-   let friend_requests = count_source(image, friends_call)?;
-   function_code(image, friend_requests, "friend requests count")?;
-   if !counts_incoming(image, friend_requests) {
-      return Err(format!(
-         "friend requests count at {friend_requests:#x} compares no type with 3"
-      ));
-   }
-   Ok(PendingCounts {
-      badges,
-      friend_requests,
-   })
-}
-
-/// Whether `first` and `second` run the same instructions, whatever they
-/// branch to or call. Each copy of a generic calls its own copies of others.
-fn same_shape(image: &Image<'_>, first: usize, second: usize) -> bool {
-   let shape = |func: usize| {
-      function_code(image, func, "").map(|code| {
-         phoenix_hook::x86::disasm(code, func, usize::MAX)
-            .into_iter()
-            .map(|line| {
-               match line.target {
-                  Some(_) => line.text.split(' ').next().unwrap_or_default().to_owned(),
-                  None => line.text,
-               }
-            })
-            .collect::<Vec<String>>()
-      })
-   };
-   matches!((shape(first), shape(second)), (Ok(first), Ok(second)) if first == second)
-}
-
-/// `u32 f(&RelationshipStore)`, the number on the Home button.
-///
-/// It adds the DM mentions to the friend requests `friend_requests` counts,
-/// inlined but for its one call, which counts the game friend requests. The
-/// Home button is the other caller of that which counts incoming requests and
-/// returns a plain count.
-pub fn home_count(image: &Image<'_>, friend_requests: usize) -> Found<usize> {
-   let game_requests = game_requests(image, friend_requests)?;
-   let counts = callers(image, game_requests)
-      .into_iter()
-      .filter(|&func| {
-         func != friend_requests && !returns_badge(image, func) && counts_incoming(image, func)
-      })
-      .collect::<Vec<_>>();
-   one("Home count", &counts)
-}
-
-/// `(state, count) f(&Store, _)`, a badge built from the same counts as
-/// [`home_count`].
-///
-/// State 2 is a count, state 1 an unread dot. The badge is the caller of the
-/// game friend requests count which returns a count in `edx`.
-pub fn home_badge(image: &Image<'_>, friend_requests: usize) -> Found<usize> {
-   let game_requests = game_requests(image, friend_requests)?;
-   let badges = callers(image, game_requests)
-      .into_iter()
-      .filter(|&func| func != friend_requests && returns_badge(image, func))
-      .collect::<Vec<_>>();
-   one("Home badge", &badges)
-}
-
-/// The one call `friend_requests` makes, which counts the game friend requests.
-fn game_requests(image: &Image<'_>, friend_requests: usize) -> Found<usize> {
-   let calls = straight_calls(image, friend_requests);
-   let [(_, game_requests)] = calls[..] else {
-      return Err(format!(
-         "friend requests count at {friend_requests:#x} makes {} calls, not 1",
-         calls.len()
-      ));
-   };
-   Ok(game_requests)
-}
-
-/// Whether `func` compares a relationship type with 3, an incoming request, as
-/// it opens.
-fn counts_incoming(image: &Image<'_>, func: usize) -> bool {
-   function_code(image, func, "").is_ok_and(|code| {
-      phoenix_hook::x86::disasm(code, func, 0x80)
-         .iter()
-         .any(|line| line.text.starts_with("cmp byte ptr [") && line.text.ends_with("],3"))
-   })
-}
-
-/// Whether `func` can answer state 2 in `eax` and sets `edx` just before its
-/// epilogue.
-fn returns_badge(image: &Image<'_>, func: usize) -> bool {
-   let Ok(code) = function_code(image, func, "") else {
-      return false;
-   };
-   let lines = phoenix_hook::x86::disasm(code, func, usize::MAX);
-   let Some(ret) = lines.iter().position(|line| line.text == "ret") else {
-      return false;
-   };
-   let body = &lines[..ret];
-   let sets_count = body
-      .iter()
-      .rev()
-      .find(|line| !line.text.starts_with("pop ") && !line.text.starts_with("add rsp,"))
-      .is_some_and(|line| line.text.starts_with("mov edx,"));
-   sets_count && body.iter().any(|line| line.text == "mov eax,2")
-}
-
 /// The one `lea` of the UI id `id`.
 fn id_lea(image: &Image<'_>, id: &[u8]) -> Found<usize> {
    // The ids are packed back to back without a NUL, so `literal` misses them.
@@ -944,103 +808,12 @@ fn id_lea(image: &Image<'_>, id: &[u8]) -> Found<usize> {
    one(&format!("{} lea", String::from_utf8_lossy(id)), &leas)
 }
 
-/// The site and callee of the `call` that draws the badge with id `id`, the
-/// first after the `lea` of the id.
-fn badge_call(image: &Image<'_>, id: &[u8]) -> Found<(usize, usize)> {
-   let lea = id_lea(image, id)?;
-   calls_in(image, lea, 0x40).first().copied().ok_or_else(|| {
-      format!(
-         "no call follows the {} lea at {lea:#x}",
-         String::from_utf8_lossy(id)
-      )
-   })
-}
-
-/// Follows the count argument of the `call` at `site` back through register
-/// copies to the call that returned it in `eax`.
-fn count_source(image: &Image<'_>, site: usize) -> Found<usize> {
-   let func = image
-      .function_containing(site)
-      .ok_or_else(|| format!("badge call at {site:#x} is in no function"))?;
-   let code = image
-      .read(func, site - func)
-      .ok_or_else(|| format!("DM list at {func:#x} is unmapped"))?;
-   let lines = phoenix_hook::x86::disasm(code, func, usize::MAX);
-   let mut reg = reg32_name(Abi::of(image).arg(3));
-   for (at, line) in lines.iter().enumerate().rev() {
-      let Some(source) = line.text.strip_prefix(&format!("mov {reg},")) else {
-         continue;
-      };
-      if source != "eax" {
-         if source.contains('[') {
-            return Err(format!(
-               "the friends badge count is loaded from memory at {:#x}",
-               line.addr
-            ));
-         }
-         source.clone_into(&mut reg);
-         continue;
-      }
-      // Win64 pads calls that can unwind with a `nop`.
-      let before = lines[..at].iter().rev().find(|prev| prev.text != "nop");
-      return match before {
-         Some(call) if call.text.starts_with("call ") => {
-            call_target(image, &code[call.addr - func..], call.addr)
-               .map(|(_, target)| target)
-               .ok_or_else(|| format!("call at {:#x} has no target", call.addr))
-         },
-         _ => Err(format!("{reg} at {:#x} is no call's result", line.addr)),
-      };
-   }
-   Err(format!("the badge call at {site:#x} has no count source"))
-}
-
-/// The 32-bit name of a 64-bit general register, as the disassembly prints it.
-fn reg32_name(register: Register) -> String {
-   let name = reg_name(register);
-   match name.strip_prefix('r') {
-      Some(rest) if rest.starts_with(|c: char| c.is_ascii_digit()) => format!("{name}d"),
-      Some(rest) => format!("e{rest}"),
-      None => name,
-   }
-}
-
 /// How many bytes of `func`'s opening `Image::hook_entry` moves to a
 /// trampoline, or why it cannot.
 pub fn entry_moved(image: &Image<'_>, func: usize) -> Found<usize> {
    phoenix_hook::x86::displaced(image, func)
       .map(|displaced| displaced.iter().map(iced_x86::Instruction::len).sum())
       .map_err(|err| format!("{func:#x}: {err}"))
-}
-
-/// How the runtime sends a function's calls to a detour.
-#[derive(Clone, Debug)]
-pub enum HookPoint {
-   /// Its opening's this many bytes move to a trampoline.
-   Entry(usize),
-   /// Its opening cannot move, and code only reaches it through these slots.
-   /// The function itself stays callable as the original.
-   Slots(Vec<usize>),
-}
-
-/// [`entry_moved`], or else the slots every call to `func` reads.
-pub fn hook_point(image: &Image<'_>, func: usize) -> Found<HookPoint> {
-   let entry = match entry_moved(image, func) {
-      Ok(moved) => return Ok(HookPoint::Entry(moved)),
-      Err(err) => err,
-   };
-   if !image.rip_refs(func..func + 1).is_empty() {
-      return Err(entry);
-   }
-   let slots = image
-      .pointers_to(func)
-      .into_iter()
-      .filter(|&slot| !image.rip_refs(slot..slot + 1).is_empty())
-      .collect::<Vec<usize>>();
-   if slots.is_empty() {
-      return Err(format!("{entry}, and no code reads a pointer to it"));
-   }
-   Ok(HookPoint::Slots(slots))
 }
 
 /// Discord's own GPUI and Mana builders the settings page calls.
@@ -2405,6 +2178,27 @@ pub fn svg_builders(image: &Image<'_>) -> Found<SvgBuilders> {
       size,
       style_box,
    })
+}
+
+/// GPUI's `TextSystem::resolve_font(&self, font: &Font) -> FontId`, the one
+/// caller of the cold path that panics with `"failed to resolve font"`. Every
+/// font passes through it before GPUI's caches.
+pub fn resolve_font(image: &Image<'_>) -> Found<usize> {
+   // The message starts with a length byte, so the load can point before it.
+   let mut panics = image
+      .find_bytes(b"failed to resolve font")
+      .into_iter()
+      .flat_map(|text| [text - 1, text])
+      .flat_map(|at| lea_refs(image, at))
+      .filter_map(|lea| Some(image.function_bounds(lea)?.0))
+      .collect::<Vec<_>>();
+   panics.sort_unstable();
+   panics.dedup();
+   let panic = one("resolve_font panic", &panics)?;
+   one(
+      "resolve_font",
+      &callers(image, panic).into_iter().collect::<Vec<_>>(),
+   )
 }
 
 /// Discord's asset loader, `(sret, path ptr, path len) -> Option<Vec<u8>>`.

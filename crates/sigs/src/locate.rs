@@ -2,6 +2,10 @@
 //! every binary of its [`Family`], whatever the ISA.
 
 #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+pub mod call_idle;
+#[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+pub mod counts;
+#[cfg(any(target_arch = "x86_64", target_os = "macos"))]
 pub mod message;
 #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
 pub mod settings;
@@ -179,6 +183,69 @@ pub const LOCATORS: &[Locator] = &[
          })
       },
    },
+   #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+   Locator {
+      name:     "call idle",
+      families: DESKTOP,
+      run:      |ix| {
+         let dm = call_idle::dm_idle(ix)?;
+         let afk = call_idle::guild_afk(ix)?;
+         Ok(format!(
+            "dm {}, afk move {}, afk disconnect {}",
+            hookable(ix, dm)?,
+            hookable(ix, afk.move_poll)?,
+            hookable(ix, afk.disconnect_poll)?
+         ))
+      },
+   },
+   #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+   Locator {
+      name:     "pending counts",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = counts::pending_counts(ix)?;
+         let badges = found
+            .badges
+            .iter()
+            .map(|&badge| hookable(ix, badge))
+            .collect::<Found<Vec<String>>>()?;
+         Ok(format!(
+            "badges {}, friend requests {}",
+            badges.join(", "),
+            hookable(ix, found.friend_requests)?
+         ))
+      },
+   },
+   #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+   Locator {
+      name:     "home count",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = counts::pending_counts(ix)?;
+         hookable(ix, counts::home_count(ix, found.friend_requests)?)
+      },
+   },
+   #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+   Locator {
+      name:     "home badge",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = counts::pending_counts(ix)?;
+         hookable(ix, counts::home_badge(ix, found.friend_requests)?)
+      },
+   },
+   #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+   Locator {
+      name:     "relationship counts",
+      families: DESKTOP,
+      run:      |ix| {
+         counts::relationship_counts(ix)?
+            .into_iter()
+            .map(|tally| hookable(ix, tally))
+            .collect::<Found<Vec<String>>>()
+            .map(|tallies| tallies.join(", "))
+      },
+   },
 ];
 
 /// The `ClientAccessGate` read the runtime makes answer "no gate". The
@@ -257,6 +324,30 @@ fn hookable(ix: &Index<'_>, func: usize) -> Found<String> {
          crate::desktop::entry_moved(ix.image, func)
             .map(|moved| format!("{func:#x} ({moved} bytes moved)"))
       },
-      _ => Ok(format!("{func:#x}")),
+      _ => entry_hookable(ix, func).map(|()| format!("{func:#x}")),
    }
+}
+
+/// Whether sunhook can hook `func`'s entry. On arm64 it jumps back from the
+/// moved opening through `x17`, or `x16` when the opening sets `x17`, so an
+/// opening that sets both has no register left for the jump.
+pub fn entry_hookable(ix: &Index<'_>, func: usize) -> Found<()> {
+   /// The instructions an arm64 entry hook displaces.
+   const DISPLACED: usize = 4;
+   /// `x16` and `x17`.
+   const SCRATCH: u32 = 3 << 16;
+   if ix.isa != crate::index::Isa::Aarch64 {
+      return Ok(());
+   }
+   let sets = ix
+      .func(func)?
+      .head(DISPLACED)
+      .iter()
+      .fold(0, |seen, step| seen | step.writes & SCRATCH);
+   if sets == SCRATCH {
+      return Err(format!(
+         "{func:#x} sets x16 and x17 as it opens, leaving sunhook no register to jump back through"
+      ));
+   }
+   Ok(())
 }

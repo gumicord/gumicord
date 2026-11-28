@@ -10,10 +10,11 @@
 
 mod accessories;
 mod badges;
+#[cfg(target_arch = "x86_64")]
+mod call_idle;
 mod composer;
 mod config;
 mod context_menu;
-#[cfg(target_arch = "x86_64")]
 mod counts;
 mod discord;
 mod discord_version;
@@ -22,6 +23,7 @@ mod emoji;
 mod fetch;
 mod gateway_send;
 mod gpui;
+mod gpui_font;
 mod gpui_theme;
 mod headers;
 mod health;
@@ -257,12 +259,11 @@ pub fn prepare() -> Result<(), Error> {
    if let Some(header) = header {
       feature("headers", || headers::install(&image, header));
       feature("message", || message::install(&image));
-      #[cfg(target_arch = "x86_64")]
-      feature("counts", || counts::install(&image));
    } else {
       #[cfg(target_os = "macos")]
       feature("headers", || headers::arm64::install(&image));
    }
+   feature("counts", || counts::install(&image, &ix));
    feature("icons", || icons::install(&image));
    feature("composer", || composer::install(&image));
    feature("spotify", || spotify::install(&ix));
@@ -270,6 +271,12 @@ pub fn prepare() -> Result<(), Error> {
    feature("toolbar", || toolbar::install(&image));
    feature("badges", || badges::install(&image, &ix));
    feature("emoji", || emoji::install(&image, &ix));
+   #[cfg(target_arch = "x86_64")]
+   {
+      feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
+      feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
+      feature("gpui_font", || gpui_font::install(&image));
+   }
    #[cfg(windows)]
    feature("gpui_theme", || gpui_theme::install(&image));
    feature("os_redraw", || <os::Os as os::DesktopOs>::install(&image));
