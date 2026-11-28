@@ -102,6 +102,7 @@ use crate::{
       Func,
       Index,
       Op,
+      Reg,
       Step,
    },
 };
@@ -671,6 +672,67 @@ pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
       .collect::<Vec<Func<'ix>>>();
 
    crate::one("access gate read", &reads)
+}
+
+/// `client_access::enforced` on Linux arm64, which the access read does not
+/// call there.
+///
+/// `push_access` asks it and drops every message alert while it is true. In
+/// a frame it runs `ldr r, [x0]; bl state; ldrb f, [x0, #flag];
+/// mov o, #1; bic w0, o, f; ret`, with `add x0, r, #state; b read` outlined
+/// into `state` (reached through a veneer).
+pub fn elf_access_enforced<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
+   const OPEN: usize = 3;
+   const MOST: usize = 0x40;
+   let this = ix.isa.arg(0).ok_or("no first argument register")?;
+   // `ldr r, [x0]` in the frame's first instructions keeps the scan short.
+   let loads_this =
+      |step: &Step| matches!(step.op, Op::Load { base, offset: 0, size: 8, .. } if base == this);
+   ix.heads(OPEN, |head| head.iter().any(loads_this))
+      .filter(|func| func.size() <= MOST && enforced_shape(ix, &func.steps(), this))
+      .one("client_access::enforced")
+}
+
+/// Whether `steps` answer the inverse of a flag of the state `this` leads to.
+fn enforced_shape(ix: &Index<'_>, steps: &[Step], this: Reg) -> bool {
+   // The frame's `ldp` and the `ret` follow the `bic`.
+   steps.windows(7).any(|window| {
+      let [load, call, flag, one, bic, ret @ ..] = window else {
+         return false;
+      };
+      let (
+         Op::Load {
+            reg: state,
+            base,
+            offset: 0,
+            size: 8,
+         },
+         Op::Call(stub),
+         Op::Load {
+            reg: flag,
+            base: from,
+            size: 1,
+            ..
+         },
+         Op::Imm { reg: one, value: 1 },
+      ) = (load.op, call.op, flag.op, one.op)
+      else {
+         return false;
+      };
+      // `bic w0, w(one), w(flag)`, which has no `Op` of its own.
+      let bic_not = 0x0A20_0000 | u32::from(flag) << 16 | u32::from(one) << 5 | u32::from(this);
+      base == this
+         && from == this
+         && ix.image.read_u32(bic.at) == Some(bic_not)
+         && ret.iter().any(|step| step.op == Op::Ret)
+         && matches!(
+            ix.outlined(stub, 2).as_deref(),
+            Some([
+               Step { op: Op::Offset { reg, base, .. }, .. },
+               Step { op: Op::Jump(_), .. },
+            ]) if *reg == this && *base == state
+         )
+   })
 }
 
 /// `libdiscord_media::fetch`, the function that enters its tracing span.
