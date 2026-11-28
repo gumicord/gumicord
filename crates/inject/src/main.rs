@@ -8,7 +8,7 @@
 //! code. Quit Discord first: a second instance hands off to the running one
 //! and exits.
 //!
-//! Without a DLL argument it installs itself to `%LOCALAPPDATA%\GumiCord` with
+//! Without a DLL argument it installs itself to `%LOCALAPPDATA%\gumicord` with
 //! Start Menu and Desktop shortcuts, and fetches the site's newest
 //! `phoenix.dll` there before each launch, replacing itself first when the
 //! site ships a newer launcher. Discord's own files stay untouched, so its
@@ -354,7 +354,7 @@ mod windows {
 
    pub fn run() -> misstep::Result<()> {
       let local = PathBuf::from(env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is unset")?);
-      let home = local.join("GumiCord");
+      let home = local.join("gumicord");
       let self_updated = env::var_os(SELF_UPDATED).is_some();
       // SAFETY: the launcher is single-threaded. Removed so Discord and the
       // launcher an in-app restart starts don't inherit it.
@@ -796,7 +796,7 @@ mod windows {
          RegDeleteKeyValueW(
             HKEY_CURRENT_USER,
             wide(r"Software\Microsoft\Windows\CurrentVersion\Run").as_ptr(),
-            wide("GumiCord").as_ptr(),
+            wide("gumicord").as_ptr(),
          );
       }
       match fs::remove_dir_all(home) {

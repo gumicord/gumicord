@@ -813,7 +813,7 @@ const KEY_SET_VALUE: u32 = 0x0002;
 const REG_SZ: u32 = 1;
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "GumiCord";
+const RUN_VALUE: &str = "gumicord";
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
@@ -840,7 +840,7 @@ unsafe extern "system" {
    fn RegCloseKey(key: isize) -> i32;
 }
 
-/// `%LOCALAPPDATA%\GumiCord\gumicord.exe`, or the launcher that started this
+/// `%LOCALAPPDATA%\gumicord\gumicord.exe`, or the launcher that started this
 /// Discord when it is an installed `gumicord.exe`.
 fn launcher() -> Option<PathBuf> {
    let started = std::env::var_os("GUMICORD_RESTART_EXE")
@@ -853,7 +853,7 @@ fn launcher() -> Option<PathBuf> {
       });
    started.or_else(|| {
       let installed = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-         .join("GumiCord")
+         .join("gumicord")
          .join("gumicord.exe");
       installed.is_file().then_some(installed)
    })

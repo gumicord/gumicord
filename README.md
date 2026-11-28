@@ -42,7 +42,7 @@ After installing, open Discord through GumiCord and go to Settings → GumiCord.
 
 Like other client mods, GumiCord hooks client internals, and Phoenix is moving quickly while it is in alpha. If a new Discord build misbehaves, turn plugins off. On Windows and Linux, the no-plugin fallback starts Phoenix without the runtime until GumiCord catches up.
 
-Desktop launchers check for a newer loader before they start Discord, and plugin updates are handled in Settings. To remove GumiCord on Windows, run `%LOCALAPPDATA%\GumiCord\gumicord.exe --uninstall`. On Linux or macOS, run the install command for your platform with `sh -s -- --uninstall` at the end. On mobile, remove the GumiCord app as you would any other app.
+Desktop launchers check for a newer loader before they start Discord, and plugin updates are handled in Settings. To remove GumiCord on Windows, run `%LOCALAPPDATA%\gumicord\gumicord.exe --uninstall`. On Linux or macOS, run the install command for your platform with `sh -s -- --uninstall` at the end. On mobile, remove the GumiCord app as you would any other app.
 
 ## Plugins
 

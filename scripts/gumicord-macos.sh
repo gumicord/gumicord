@@ -20,7 +20,7 @@
 set -eu
 
 site=${GUMICORD_SITE:-https://assets.gumicord.dev}
-home="$HOME/Library/Application Support/GumiCord"
+home="$HOME/Library/Application Support/gumicord"
 launcher_only=
 if [ "${1:-}" = --launcher-only ]; then
    launcher_only=1
