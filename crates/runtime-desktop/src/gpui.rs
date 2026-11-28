@@ -901,16 +901,22 @@ impl Builder {
    }
 
    /// A dropdown menu that overlays below its trigger: absolutely positioned,
-   /// opaque, rounded, and out of the flow so it does not grow the card.
-   fn popup_menu(&self, top: f32, left: f32, width: f32) -> RawDiv {
+   /// opaque, rounded, capped in height and scrollable, out of the flow so it
+   /// does not grow the card.
+   fn popup_menu(&self, top: f32, left: f32, width: f32, max_height: f32) -> RawDiv {
+      const SCROLL: u8 = 3;
       let mut d = self.v_stack(4.0);
       self.style_div(&mut d, |s| {
          s.position_absolute(top, left, width);
-         s.solid_background([0.58, 0.06, 0.16, 1.0]);
+         s.solid_background([0.58, 0.06, 0.18, 1.0]);
          s.lengths(&s.at.border_widths, gpui_px(1.0));
          s.lengths(&s.at.corner_radii, gpui_px(6.0));
          s.lengths(&s.at.padding, gpui_px(6.0));
          s.hsla(s.at.border_color, [0.62, 0.05, 0.55, 0.30]);
+         // Cap the height and scroll both axes (Overflow::Scroll = 3).
+         s.length(s.at.size[1], gpui_px(max_height));
+         s.set(s.at.overflow_x, SCROLL);
+         s.set(s.at.overflow_x + 4, SCROLL);
       });
       d
    }
@@ -2485,7 +2491,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
       );
       if show_fonts {
          let families = crate::font_files::system_families();
-         let mut menu = b.popup_menu(44.0, 0.0, 300.0);
+         let mut menu = b.popup_menu(44.0, 8.0, 300.0, 220.0);
          for family in &families {
             let selected = family == &current;
             let label = if selected {
