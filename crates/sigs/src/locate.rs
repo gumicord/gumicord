@@ -743,6 +743,25 @@ fn enforced_shape(ix: &Index<'_>, steps: &[Step], this: Reg) -> bool {
    })
 }
 
+/// `b target` at `site`.
+#[cfg(any(
+   target_arch = "x86_64",
+   target_os = "macos",
+   all(target_os = "linux", target_arch = "aarch64")
+))]
+pub(crate) fn arm64_b(site: usize, target: usize) -> Found<u32> {
+   const B: u32 = 0x1400_0000;
+   const REACH: isize = 1 << 27;
+   let delta = target.wrapping_sub(site).cast_signed();
+   if !(-REACH..REACH).contains(&delta) || delta % 4 != 0 {
+      return Err(format!(
+         "{target:#x} is out of a branch's reach from {site:#x}"
+      ));
+   }
+   let offset = u32::try_from((delta >> 2) & 0x03FF_FFFF).map_err(|err| err.to_string())?;
+   Ok(B | offset)
+}
+
 /// `libdiscord_media::fetch`, the function that enters its tracing span.
 pub fn media_fetch<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    ix.tracing("libdiscord_media::fetch")

@@ -60,7 +60,7 @@ pub fn locked_gates(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
       for callee in closure.calls() {
          if seen.insert(callee)
             && let Ok(press) = ix.func(callee)
-            && let Some(gates) = gates(&press)
+            && let Some(gates) = gates(ix, &press)
          {
             found.push(gates);
          }
@@ -87,7 +87,7 @@ pub fn locked_gates(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
             CodePatch::at(
                ix,
                needs_nitro.at,
-               &arm64_b(needs_nitro.at, second)?.to_le_bytes(),
+               &crate::locate::arm64_b(needs_nitro.at, second)?.to_le_bytes(),
             )?,
             CodePatch::at(ix, no_select.at, &ARM64_NOP.to_le_bytes())?,
          ])
@@ -99,26 +99,36 @@ pub fn locked_gates(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
 const ARM64_NOP: u32 = 0xD503_201F;
 
 /// The branches after the press's two flag tests, when `press` has them.
-fn gates(press: &Func<'_>) -> Option<[Step; 2]> {
+fn gates(ix: &Index<'_>, press: &Func<'_>) -> Option<[Step; 2]> {
    let steps = press.steps();
+   // arm64 ELF builds can schedule a move between a load and its `tbz`.
+   let reach = if ix.image.function_starts.is_none() {
+      2
+   } else {
+      1
+   };
    let tested = |at: usize, offset: isize| -> Option<(Step, Option<Reg>)> {
-      let branch = *steps.get(at + 1)?;
-      let reg = match steps[at].op {
+      match steps[at].op {
          Op::CmpMem {
             offset: off,
             size: 1,
             value: 0,
             ..
-         } if off == offset => None,
+         } if off == offset => Some((*steps.get(at + 1)?, None)),
          Op::Load {
             reg,
             offset: off,
             size: 1,
             ..
-         } if off == offset => Some(reg),
-         _ => return None,
-      };
-      Some((branch, reg))
+         } if off == offset => {
+            let branch = steps[at + 1..].iter().take(reach).find(|step| {
+               matches!(step.op, Op::Branch(_) | Op::Jump(_) | Op::Call(_) | Op::Ret)
+                  || step.writes & (1 << reg) != 0
+            })?;
+            matches!(branch.op, Op::Branch(_)).then_some((*branch, Some(reg)))
+         },
+         _ => None,
+      }
    };
    (0..steps.len()).find_map(|at| {
       let (needs_nitro, first) = tested(at, NEEDS_NITRO)?;
@@ -173,18 +183,4 @@ fn x86_cond(ix: &Index<'_>, branch: Step, cond: u8) -> Found<CodePatch> {
       Some(&[short, _]) if short & 0xF0 == 0x70 => CodePatch::at(ix, branch.at, &[0x70 | cond]),
       _ => Err(format!("{:#x} is no conditional jump", branch.at)),
    }
-}
-
-/// `b target` at `site`.
-fn arm64_b(site: usize, target: usize) -> Found<u32> {
-   const B: u32 = 0x1400_0000;
-   const REACH: isize = 1 << 27;
-   let delta = target.wrapping_sub(site).cast_signed();
-   if !(-REACH..REACH).contains(&delta) || delta % 4 != 0 {
-      return Err(format!(
-         "{target:#x} is out of a branch's reach from {site:#x}"
-      ));
-   }
-   let offset = u32::try_from((delta >> 2) & 0x03FF_FFFF).map_err(|err| err.to_string())?;
-   Ok(B | offset)
 }
