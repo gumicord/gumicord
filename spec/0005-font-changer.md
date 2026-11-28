@@ -71,6 +71,22 @@ Unloading or disabling the plugin clears the fonts and restores Phoenix's,
 because `phoenix.fonts` tracks the owning plugin the same way `phoenix.themes`
 does.
 
+### Built-in Appearance card (GumiCord divergence)
+
+Settings -> GumiCord -> General & Updates has an Appearance card that works with
+all plugins disabled:
+
+- A **System font** dropdown lists installed families (English names, sorted);
+  picking one applies it immediately and persists in `fonts.conf`.
+- A **Font file** button installs a `.ttf`/`.otf`/`.ttc`/`.otc` file (validated,
+  copied under `home/fonts`, registered with DirectWrite) and applies after a
+  restart.
+- **Reset** restores Phoenix's fonts.
+
+A system family needs no registration (it is installed); a file family is
+registered with DirectWrite's `add_fonts` (see the design note). Both target the
+same substitution, so emoji and icons are untouched.
+
 ## API
 
 `phoenix.fonts` is present on desktop builds. It needs no permission, like

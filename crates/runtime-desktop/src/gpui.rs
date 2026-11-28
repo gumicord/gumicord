@@ -306,6 +306,7 @@ struct UiState {
    expanded_plugins: HashSet<String>,
    open_select:      Option<(String, String)>,
    open_groups:      HashSet<CatalogGroup>,
+   show_fonts:       bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -324,6 +325,7 @@ impl Default for UiState {
          expanded_plugins: HashSet::new(),
          open_select:      None,
          open_groups:      HashSet::from([CatalogGroup::Desktop]),
+         show_fonts:       false,
       }
    }
 }
@@ -371,6 +373,8 @@ enum Action {
    InstallCatalog(String),
    ChooseFontFile,
    ResetFontFile,
+   ToggleSystemFonts,
+   UseSystemFont(String),
 }
 
 static ACTIONS: LazyLock<Mutex<Vec<Action>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -555,6 +559,16 @@ unsafe extern "C" fn button_callback(
             }
             crate::gpui_font::clear();
             phoenix_ui_desktop::toast("Font reset. Restart to apply.");
+            crate::modal::force_redraw();
+         },
+         Action::ToggleSystemFonts => {
+            let mut ui = UI_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+            ui.show_fonts = !ui.show_fonts;
+         },
+         Action::UseSystemFont(family) => {
+            crate::font_files::use_system(&family);
+            crate::gpui_font::set(&family, "");
+            phoenix_ui_desktop::toast(&format!("Font: {family}"));
             crate::modal::force_redraw();
          },
          Action::PressButton { plugin, key } => phoenix_runtime::press(&plugin, &key),
@@ -2392,19 +2406,76 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    }
    root = b.push_div(root, start_card);
 
-   // Card: Appearance (font file installer, FONT-8)
+   // Card: Appearance (font changer, FONT-8): a system-font dropdown and a file
+   // installer button.
    let font = crate::font_files::load();
    let fonts_supported = crate::gpui_font::is_supported();
+   let current = if font.family.is_empty() {
+      "Default".to_owned()
+   } else {
+      font.family.clone()
+   };
    let font_status = if !fonts_supported {
       "Font changing is not supported on this build.".to_owned()
    } else if font.enabled && !font.family.is_empty() {
-      format!("Current font: {}. Restart to apply.", font.family)
+      format!("Current font: {current}.")
    } else {
       "Using Discord's default fonts.".to_owned()
    };
+   let show_fonts = UI_STATE
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .show_fonts;
    let mut font_card = b.card(10.0, 16.0, 8.0, 0.20);
    font_card = b.push_div(font_card, b.text_block("Appearance", &font_status));
    if fonts_supported {
+      font_card = b.push_div(font_card, b.divider());
+      let trigger = if show_fonts {
+         format!("{current} ▴")
+      } else {
+         format!("{current} ▾")
+      };
+      font_card = b.push_div(
+         font_card,
+         b.action_row(
+            "gumicord-font-system",
+            "System font",
+            "Pick an installed font. Applies immediately.",
+            &trigger,
+            if show_fonts {
+               BtnVariant::Primary
+            } else {
+               BtnVariant::Secondary
+            },
+            BtnSize::Small,
+            Action::ToggleSystemFonts,
+         ),
+      );
+      if show_fonts {
+         let families = crate::font_files::system_families();
+         let mut menu = b.card(6.0, 8.0, 6.0, 0.24);
+         for family in &families {
+            let selected = family == &current;
+            let label = if selected {
+               format!("✓  {family}")
+            } else {
+               family.clone()
+            };
+            menu = b.push_button(
+               menu,
+               &format!("gumicord-font-opt-{family}"),
+               &label,
+               if selected {
+                  BtnVariant::Primary
+               } else {
+                  BtnVariant::Secondary
+               },
+               BtnSize::Small,
+               Action::UseSystemFont(family.clone()),
+            );
+         }
+         font_card = b.push_div(font_card, menu);
+      }
       font_card = b.push_div(font_card, b.divider());
       font_card = b.push_div(
          font_card,

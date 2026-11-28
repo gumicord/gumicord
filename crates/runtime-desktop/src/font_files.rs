@@ -125,6 +125,34 @@ pub fn clear() -> Result<(), String> {
    save(&FontConfig::default())
 }
 
+/// Selects an installed system font by family name: no file is registered, the
+/// substitution just targets the installed family. Applies live.
+pub fn use_system(family: &str) {
+   let config = FontConfig {
+      enabled:       !family.is_empty(),
+      family:        family.to_owned(),
+      file:          String::new(),
+      original_name: String::new(),
+   };
+   if let Err(err) = save(&config) {
+      trace(&format!("use_system save: {err}"));
+   }
+}
+
+/// Installed system font families by their English name, sorted. Windows only;
+/// empty elsewhere.
+#[must_use]
+pub fn system_families() -> Vec<String> {
+   #[cfg(windows)]
+   {
+      crate::gpui_font::dwrite::families()
+   }
+   #[cfg(not(windows))]
+   {
+      Vec::new()
+   }
+}
+
 /// The font bytes waiting to be registered, set by [`apply`] at startup.
 static PENDING: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 /// The captured `&DirectWriteTextSystem`, from `font_id`'s `rdx`.
