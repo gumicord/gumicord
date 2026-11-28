@@ -105,6 +105,22 @@ fn loaders(image: &Image<'_>, anchors: &[usize]) -> Vec<usize> {
    )
 }
 
+/// GPUI's `TextSystem::resolve_font(&self, font: &Font) -> FontId` on arm64,
+/// the caller of the cold path that panics with `"failed to resolve font"`.
+/// Every font passes through it before GPUI's caches, so the font changer
+/// observes it and rewrites `Font.family`.
+pub fn resolve_font(image: &Image<'_>) -> Found<usize> {
+   let mut anchors = image
+      .find_bytes(b"failed to resolve font")
+      .into_iter()
+      .flat_map(|text| [text - 1, text])
+      .collect::<Vec<_>>();
+   anchors.sort_unstable();
+   anchors.dedup();
+   let panic = one("resolve_font panic", &loaders(image, &anchors))?;
+   one("resolve_font", &loaders(image, &[panic]))
+}
+
 /// `mov w0, #2; ret`: the access function's "no gate".
 pub const NO_GATE: [u8; 8] = [0x40, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6];
 

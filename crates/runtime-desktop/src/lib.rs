@@ -281,6 +281,8 @@ pub fn prepare() -> Result<(), Error> {
    }
    #[cfg(windows)]
    feature("gpui_theme", || gpui_theme::install(&image));
+   #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+   feature("gpui_font", || gpui_font::install(&image));
    feature("os_redraw", || <os::Os as os::DesktopOs>::install(&image));
    let registry = phoenix_runtime::hook(&image);
    critical(
