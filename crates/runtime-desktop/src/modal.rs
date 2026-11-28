@@ -1092,11 +1092,24 @@ pub fn install_dismiss(ix: &crate::located::LazyIndex<'_>) {
       call:          dismiss_modal as *const c_void,
       extra:         ptr::null(),
    }));
+   // arm64 takes `build`'s config in `x8`.
+   let build = if crate::X86_CODE {
+      Some(found.build)
+   } else {
+      phoenix_hook::image::sret_caller(found.build)
+   };
+   let Some(build) = build else {
+      log::warn!(
+         "desktop modal: no memory for a dismiss stack thunk, Escape closes what modals are drawn \
+          over"
+      );
+      return;
+   };
    // SAFETY: the builder and registrar `sigs` found at User Settings' own
    // modal, with the signatures it calls them with.
    let stack = unsafe {
       DismissStack {
-         build: std::mem::transmute::<usize, DismissBuildFn>(found.build),
+         build: std::mem::transmute::<usize, DismissBuildFn>(build),
          register: std::mem::transmute::<usize, DismissRegisterFn>(found.register),
          kind: found.kind,
          theirs: found.on_dismiss,
