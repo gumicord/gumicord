@@ -308,6 +308,7 @@ mod hook {
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod machook {
    use std::{
+      ffi::c_void,
       ptr::NonNull,
       sync::OnceLock,
    };
