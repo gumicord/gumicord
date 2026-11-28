@@ -54,14 +54,12 @@ typed API.
   structurally not merge, so GumiCord is visibly more than a rebrand. Lead
   feature: a font file installer (any `.ttf`/`.otf`/`.ttc`, not only installed
   families). Candidates: a deeper theme engine and a richer plugin API.
-- `PROD-11` Be the best-supported client mod on at least one platform upstream
-  deprioritizes. Lead candidate: macOS (Apple silicon); secondary: Linux.
 
 ## Differentiation
 
 Upstream Sunbird is implementing the same feature set (plugins, themes, and now
-the font changer), so code parity is not a moat. GumiCord differentiates on
-three axes, in priority order:
+the font changer), so code parity is not a moat. GumiCord differentiates on two
+axes, in priority order:
 
 1. **Distribution and community (`PROD-9`).** Own site, curated catalog,
    Japanese-first docs and support, polished onboarding, and a release cadence
@@ -71,13 +69,15 @@ three axes, in priority order:
    take, so the product stands on its own. The font file installer is the lead
    because upstream deliberately chose installed-font substitution only; GumiCord
    can offer both.
-3. **Platform leadership (`PROD-11`).** Own a platform end to end (macOS first)
-   so "the best GumiCord experience" is concrete, not abstract.
+
+Platform leadership (owning macOS or Linux end to end) was considered and
+dropped: it needs hardware GumiCord does not have, and the two axes above are
+enough to differentiate. It can be revisited later without being a goal.
 
 The honest risk: a thin downstream fork that only tracks upstream is a
 maintenance liability with no benefit. If GumiCord cannot sustain a signature
-feature and a platform lead, the fallback is to contribute upstream rather than
-carry a parallel fork. This decision is revisited at each roadmap milestone.
+feature, the fallback is to contribute upstream rather than carry a parallel
+fork. This decision is revisited at each roadmap milestone.
 
 ## Non-goals
 
@@ -91,7 +91,7 @@ carry a parallel fork. This decision is revisited at each roadmap milestone.
   handling exists only to let a legitimate Phoenix install start.
 - Mobile font changing in the first font-changer milestone. See `0005`.
 - A pure downstream rebrand with no divergence. If GumiCord cannot ship
-  `PROD-9` through `PROD-11`, reconsider the fork (see Differentiation).
+  `PROD-9` through `PROD-10`, reconsider the fork (see Differentiation).
 
 ## Product principles
 

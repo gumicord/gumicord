@@ -20,8 +20,8 @@ Requirement prefix: none (milestones reference requirement IDs)
 | Updates | Disabled | `SITE` is empty; every check fails closed. |
 | Own site | Not started | The site lives in a separate repository. |
 | Differentiation: distribution | In progress | Site repo exists; catalog, docs, and cadence pending (`PROD-9`, M7). |
-| Differentiation: signature feature | Draft | Font file installer planned (`PROD-10`, M8). |
-| Differentiation: platform lead | Planned | macOS first (`PROD-11`, M9). |
+| Differentiation: signature feature | In progress | Font file installer (`PROD-10`, M8). |
+| Differentiation: platform lead | Dropped | Considered and dropped; not a goal. |
 
 ## M0: Fork and rebrand
 
@@ -204,7 +204,7 @@ Exit criteria:
 
 ## M8: Signature feature: font file installer (PROD-10)
 
-Status: Draft
+Status: In progress
 
 Scope:
 
@@ -227,23 +227,9 @@ This is the lead differentiator. The earlier `font_id`/`add_fonts` design in
 git history is the starting point; see `design/font-changer-windows.md` for why
 the runtime substitution exists and how the file installer would sit beside it.
 
-## M9: Platform leadership: macOS (PROD-11)
-
-Status: Planned
-
-Scope:
-
-- Be the best-supported GumiCord platform on macOS (Apple silicon): installer,
-  tray, panels, font and theme support, and a documented debug loop.
-- A macOS font adapter (CoreText) and theme coverage.
-- CI coverage for the macOS loader and `sigscan check` on macOS.
-
-Exit criteria:
-
-- A macOS user installs, customizes, and updates without editing files.
-- `AC-FONT-*` and `AC-THEME-*` pass on macOS, or the spec marks them
-  `Unsupported` with a reason.
-- macOS is the reference platform for "the best GumiCord experience".
+Platform leadership (macOS or Linux end to end) was considered and dropped. It
+needs hardware GumiCord does not have, and `PROD-9` and `PROD-10` are enough to
+differentiate. It can return as a milestone later without being a goal.
 
 ## Sequencing rules
 
@@ -259,10 +245,8 @@ Exit criteria:
 
 ## Open questions
 
-- Which platform leads after Windows: macOS (recommended) or Linux? The choice
-  sets `PROD-11` and M9.
-- Which signature feature ships first: the font file installer (recommended),
-  a deeper theme engine, or a richer plugin API?
+- Which signature feature ships after the font file installer: a deeper theme
+  engine or a richer plugin API?
 - Is a site milestone required for a public alpha, or can users install from
   source and the launcher?
 - What is the support policy for Phoenix builds that GumiCord has not caught up
