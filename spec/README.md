@@ -50,6 +50,7 @@ verification. A host test is not device verification.
 | [0007-security-and-privacy.md](0007-security-and-privacy.md) | Credentials, permissions, signing, update trust | Active |
 | [0008-build-test-release.md](0008-build-test-release.md) | Build matrix, tests, verification, release gates | Active |
 | [0009-roadmap.md](0009-roadmap.md) | Milestones and current status | Active |
+| [0010-release-and-patches.md](0010-release-and-patches.md) | GitHub Actions patch release and artifacts | Draft |
 | [design/font-changer-windows.md](design/font-changer-windows.md) | DirectWrite hook design notes | Draft |
 | [design/font-changer-tasks.md](design/font-changer-tasks.md) | Font changer implementation checklist | Draft |
 
