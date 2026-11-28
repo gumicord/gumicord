@@ -159,6 +159,11 @@ trait DesktopHost {
       None
    }
 
+   /// Asks for a font file (`.ttf`/`.otf`/`.ttc`/`.otc`) with the native picker.
+   fn pick_font_path() -> Option<PathBuf> {
+      None
+   }
+
    fn notify(_title: &str, _body: &str) {}
 
    /// Starts the tray and hotkeys after [`config`] is set.
@@ -267,6 +272,15 @@ pub fn pick_js_file() -> Option<(String, Vec<u8>)> {
    let name = path.file_name()?.to_string_lossy().into_owned();
    let bytes = std::fs::read(&path).ok()?;
    Some((name, bytes))
+}
+
+/// Opens the native OS file picker for choosing a font file, returning
+/// `(file_name, path)`. The caller validates and copies it.
+#[must_use]
+pub fn pick_font_file() -> Option<(String, PathBuf)> {
+   let path = Os::pick_font_path()?;
+   let name = path.file_name()?.to_string_lossy().into_owned();
+   Some((name, path))
 }
 
 /// Opens `url` in the system's default browser / handler.

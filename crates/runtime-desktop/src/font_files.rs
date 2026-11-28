@@ -55,9 +55,9 @@ impl FontConfig {
                   _ => continue,
                };
             },
-            "family" => config.family = value.to_owned(),
-            "file" => config.file = value.to_owned(),
-            "original_name" => config.original_name = value.to_owned(),
+            "family" => config.family = String::from(value),
+            "file" => config.file = String::from(value),
+            "original_name" => config.original_name = String::from(value),
             _ => {},
          }
       }
@@ -86,11 +86,21 @@ pub fn dir() -> Option<PathBuf> {
    home().map(|home| home.join("fonts"))
 }
 
-/// The saved config, or the default when there is none yet.
+/// The saved config, or the default when there is none yet. An enabled config
+/// whose `file` escapes GumiCord's home is treated as disabled.
 pub fn load() -> FontConfig {
    config_path()
       .and_then(|path| fs::read_to_string(path).ok())
-      .map_or_else(FontConfig::default, |text| FontConfig::parse(&text))
+      .map_or_else(FontConfig::default, |text| {
+         let config = FontConfig::parse(&text);
+         if config.enabled && !contained(&config.file) {
+            return FontConfig {
+               enabled: false,
+               ..config
+            };
+         }
+         config
+      })
 }
 
 /// Writes `config` atomically, so a crash cannot leave a half-written file.
@@ -107,6 +117,15 @@ pub fn save(config: &FontConfig) -> Result<(), String> {
 /// Clears the choice, leaving any copied file in place.
 pub fn clear() -> Result<(), String> {
    save(&FontConfig::default())
+}
+
+/// The family to substitute for the main font, if a file is chosen and its path
+/// is contained. Registering the file with DirectWrite is separate; until that
+/// runs, GPUI falls back to its UI font for an unknown family, which is safe.
+pub fn apply() -> Option<String> {
+   let config = load();
+   (config.enabled && contained(&config.file) && !config.family.is_empty())
+      .then_some(config.family)
 }
 
 /// Whether `name` has an accepted font extension.
@@ -238,12 +257,14 @@ fn family_from_names(names: &[u8]) -> Result<String, String> {
 }
 
 fn decode_utf16be(raw: &[u8]) -> Option<String> {
-   if raw.len() % 2 != 0 {
+   if !raw.len().is_multiple_of(2) {
       return None;
    }
    let units = raw
-      .chunks_exact(2)
-      .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+      .as_chunks::<2>()
+      .0
+      .iter()
+      .map(|pair| u16::from_be_bytes(*pair));
    Some(char::decode_utf16(units).map(|r| r.unwrap_or('\u{fffd}')).collect())
 }
 

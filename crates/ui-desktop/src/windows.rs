@@ -724,12 +724,28 @@ fn open(target: &str) -> Result<(), Error> {
 
 /// Opens the native Windows file picker filtered to `.js` plugin bundles.
 fn pick_js_path() -> Option<PathBuf> {
+   pick_path(
+      "JavaScript Plugins (*.js)\0*.js\0All Files (*.*)\0*.*\0\0",
+      "Install GumiCord Plugin (.js)",
+      "js",
+   )
+}
+
+/// Opens the native Windows file picker filtered to font files.
+fn pick_font_path() -> Option<PathBuf> {
+   pick_path(
+      "Fonts (*.ttf;*.otf;*.ttc;*.otc)\0*.ttf;*.otf;*.ttc;*.otc\0All Files (*.*)\0*.*\0\0",
+      "Choose a GumiCord Font",
+      "ttf",
+   )
+}
+
+/// A native open-file dialog with `filter`, `title`, and `def_ext`.
+fn pick_path(filter: &str, title: &str, def_ext: &str) -> Option<PathBuf> {
    let mut file_buf = vec![0u16; 32_768];
-   let filter: Vec<u16> = "JavaScript Plugins (*.js)\0*.js\0All Files (*.*)\0*.*\0\0"
-      .encode_utf16()
-      .collect();
-   let title = wide("Install GumiCord Plugin (.js)");
-   let def_ext = wide("js");
+   let filter: Vec<u16> = filter.encode_utf16().collect();
+   let title = wide(title);
+   let def_ext = wide(def_ext);
    #[expect(
       clippy::cast_possible_truncation,
       reason = "OPENFILENAMEW is 152 bytes"
@@ -944,6 +960,10 @@ impl DesktopHost for Host {
 
    fn pick_js_path() -> Option<PathBuf> {
       pick_js_path()
+   }
+
+   fn pick_font_path() -> Option<PathBuf> {
+      pick_font_path()
    }
 
    fn notify(title: &str, body: &str) {

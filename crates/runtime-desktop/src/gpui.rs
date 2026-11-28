@@ -369,6 +369,8 @@ enum Action {
       key:    String,
    },
    InstallCatalog(String),
+   ChooseFontFile,
+   ResetFontFile,
 }
 
 static ACTIONS: LazyLock<Mutex<Vec<Action>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -528,6 +530,32 @@ unsafe extern "C" fn button_callback(
             if let Err(err) = phoenix_runtime::uninstall(&name) {
                log::warn!("gumicord settings: uninstall {name}: {err}");
             }
+         },
+         Action::ChooseFontFile => {
+            std::thread::spawn(|| {
+               let Some((file_name, path)) = phoenix_ui_desktop::pick_font_file() else {
+                  return;
+               };
+               match crate::font_files::install(&path, &file_name) {
+                  Ok(config) => {
+                     log::info!("gumicord fonts: installed {} ({})", config.family, file_name);
+                     phoenix_ui_desktop::toast(&format!("Installed {}. Restart to apply.", config.family));
+                     crate::modal::force_redraw();
+                  },
+                  Err(err) => {
+                     log::warn!("gumicord fonts: install {file_name}: {err}");
+                     phoenix_ui_desktop::toast(&format!("Could not install font: {err}"));
+                  },
+               }
+            });
+         },
+         Action::ResetFontFile => {
+            if let Err(err) = crate::font_files::clear() {
+               log::warn!("gumicord fonts: reset: {err}");
+            }
+            crate::gpui_font::clear();
+            phoenix_ui_desktop::toast("Font reset. Restart to apply.");
+            crate::modal::force_redraw();
          },
          Action::PressButton { plugin, key } => phoenix_runtime::press(&plugin, &key),
          Action::InstallCatalog(name) => {
@@ -2271,6 +2299,10 @@ fn render_catalog_tab(
    root
 }
 
+#[expect(
+   clippy::too_many_lines,
+   reason = "one GPUI element tree, built top to bottom from the page state"
+)]
 fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    // Card 1: Discord & Developer controls
    let mut dev_card = b.card(12.0, 16.0, 8.0, 0.20);
@@ -2359,6 +2391,48 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
       );
    }
    root = b.push_div(root, start_card);
+
+   // Card: Appearance (font file installer, FONT-8)
+   let font = crate::font_files::load();
+   let fonts_supported = crate::gpui_font::is_supported();
+   let font_status = if !fonts_supported {
+      "Font changing is not supported on this build.".to_owned()
+   } else if font.enabled && !font.family.is_empty() {
+      format!("Current font: {}. Restart to apply.", font.family)
+   } else {
+      "Using Discord's default fonts.".to_owned()
+   };
+   let mut font_card = b.card(10.0, 16.0, 8.0, 0.20);
+   font_card = b.push_div(font_card, b.text_block("Appearance", &font_status));
+   if fonts_supported {
+      font_card = b.push_div(font_card, b.divider());
+      font_card = b.push_div(
+         font_card,
+         b.action_row(
+            "gumicord-font-choose",
+            "Font file",
+            "Install a .ttf, .otf, .ttc, or .otc font. Applies after a restart.",
+            "Choose...",
+            BtnVariant::Secondary,
+            BtnSize::Medium,
+            Action::ChooseFontFile,
+         ),
+      );
+      font_card = b.push_div(font_card, b.divider());
+      font_card = b.push_div(
+         font_card,
+         b.action_row(
+            "gumicord-font-reset",
+            "Reset font",
+            "Restore Discord's default fonts.",
+            "Reset",
+            BtnVariant::Secondary,
+            BtnSize::Medium,
+            Action::ResetFontFile,
+         ),
+      );
+   }
+   root = b.push_div(root, font_card);
 
    // Card 3: Updates
    let (upd_desc, upd_btn, upd_var, upd_act) = updates_card_state();

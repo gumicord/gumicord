@@ -183,13 +183,11 @@ impl DesktopHost for Host {
    }
 
    fn pick_js_path() -> Option<PathBuf> {
-      let (tx, rx) = mpsc::channel();
-      on_main(move || {
-         // SAFETY: on the main thread inside its autorelease pool.
-         let picked = unsafe { pick_js_open_panel() };
-         let _ = tx.send(picked);
-      });
-      rx.recv().ok().flatten()
+      pick_panel("Install GumiCord Plugin (.js)", "js")
+   }
+
+   fn pick_font_path() -> Option<PathBuf> {
+      pick_panel("Choose a GumiCord Font", "ttf")
    }
 
    fn notify(title: &str, body: &str) {
@@ -295,10 +293,22 @@ unsafe fn write_pasteboard(text: &str) -> bool {
    }
 }
 
+/// Runs `pick_open_panel` on the main thread and waits for the result.
+fn pick_panel(title: &str, ext: &str) -> Option<PathBuf> {
+   let (tx, rx) = mpsc::channel();
+   let (title, ext) = (title.to_owned(), ext.to_owned());
+   on_main(move || {
+      // SAFETY: on the main thread inside its autorelease pool.
+      let picked = unsafe { pick_open_panel(&title, &ext) };
+      let _ = tx.send(picked);
+   });
+   rx.recv().ok().flatten()
+}
+
 /// # Safety
 ///
 /// Must run on the main thread inside an autorelease pool.
-unsafe fn pick_js_open_panel() -> Option<PathBuf> {
+unsafe fn pick_open_panel(title: &str, ext: &str) -> Option<PathBuf> {
    const MODAL_OK: isize = 1;
    // SAFETY: on the main thread; every AppKit object is checked for nil.
    unsafe {
@@ -310,15 +320,11 @@ unsafe fn pick_js_open_panel() -> Option<PathBuf> {
       if panel.is_null() {
          return None;
       }
-      send_id(
-         panel,
-         sel(c"setTitle:"),
-         ns_string("Install GumiCord Plugin (.js)"),
-      );
+      send_id(panel, sel(c"setTitle:"), ns_string(title));
       send_bool(panel, sel(c"setCanChooseFiles:"), true);
       send_bool(panel, sel(c"setCanChooseDirectories:"), false);
       send_bool(panel, sel(c"setAllowsMultipleSelection:"), false);
-      let types = send_id(class(c"NSArray"), sel(c"arrayWithObject:"), ns_string("js"));
+      let types = send_id(class(c"NSArray"), sel(c"arrayWithObject:"), ns_string(ext));
       if !types.is_null() {
          send_id(panel, sel(c"setAllowedFileTypes:"), types);
       }

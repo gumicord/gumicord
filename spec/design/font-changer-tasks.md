@@ -70,14 +70,18 @@ other platforms.
   containment.
   Done when: `install` copies under a stable name and `contained` rejects
   absolute and `..` paths.
-- [ ] **FONT-T3b.4** Native font file picker (`pick_font_file`).
+- [x] **FONT-T3b.4** Native font file picker (`pick_font_file`).
   Done when: Windows, macOS, and Linux return a path and cancel returns `None`.
-- [ ] **FONT-T3b.5** Appearance card: choose, reset, status, restart.
+- [x] **FONT-T3b.5** Appearance card: choose, reset, status.
   Done when: a UI dump finds the controls and the choice persists.
 - [ ] **FONT-T3b.6** DirectWrite registration of the chosen file (`add_fonts`)
   so the family resolves, kept distinct from the installed-family substitution.
   Done when: the installed file's family is selectable and applies after a
-  restart, with the ABI confirmed on device.
+  restart, with the ABI confirmed on device. Not shipped yet: a wrong
+  `TextSystem` field offset or vtable slot would crash Discord, so this needs
+  the `platform_text_system` offset and `add_fonts` ABI confirmed against the
+  binary on a device first. Until then `font_files::apply` sets the family and
+  GPUI safely falls back to its UI font.
 
 ## Phase 4: Other platforms (future)
 

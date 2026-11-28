@@ -104,6 +104,32 @@ fn data_home() -> Option<PathBuf> {
       .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
 }
 
+/// A native open-file dialog through zenity or kdialog, whichever starts.
+fn pick_path(title: &str, zenity_filter: &str, kdialog_filter: &str) -> Option<PathBuf> {
+   let mut zenity = Command::new("zenity");
+   zenity.args([
+      "--file-selection",
+      &format!("--title={title}"),
+      &format!("--file-filter={zenity_filter}"),
+      "--file-filter=All Files | *",
+   ]);
+   let mut kdialog = Command::new("kdialog");
+   kdialog.args([
+      "--title",
+      title,
+      "--getopenfilename",
+      ".",
+      kdialog_filter,
+   ]);
+   // The first dialog that starts decides; a cancel there is final.
+   let output = [zenity, kdialog]
+      .into_iter()
+      .find_map(|mut dialog| dialog.stderr(Stdio::null()).output().ok())?;
+   let path = String::from_utf8(output.stdout).ok()?;
+   let path = path.trim_end_matches('\n');
+   (output.status.success() && !path.is_empty()).then(|| PathBuf::from(path))
+}
+
 /// `$XDG_CONFIG_HOME/autostart/gumicord.desktop`, or under `~/.config`.
 fn autostart_entry() -> Option<PathBuf> {
    env::var_os("XDG_CONFIG_HOME")
@@ -209,28 +235,19 @@ impl DesktopHost for Host {
    }
 
    fn pick_js_path() -> Option<PathBuf> {
-      let mut zenity = Command::new("zenity");
-      zenity.args([
-         "--file-selection",
-         "--title=Install GumiCord Plugin (.js)",
-         "--file-filter=JavaScript Plugins | *.js",
-         "--file-filter=All Files | *",
-      ]);
-      let mut kdialog = Command::new("kdialog");
-      kdialog.args([
-         "--title",
+      pick_path(
          "Install GumiCord Plugin (.js)",
-         "--getopenfilename",
-         ".",
+         "JavaScript Plugins | *.js",
          "*.js|JavaScript Plugins",
-      ]);
-      // The first dialog that starts decides; a cancel there is final.
-      let output = [zenity, kdialog]
-         .into_iter()
-         .find_map(|mut dialog| dialog.stderr(Stdio::null()).output().ok())?;
-      let path = String::from_utf8(output.stdout).ok()?;
-      let path = path.trim_end_matches('\n');
-      (output.status.success() && !path.is_empty()).then(|| PathBuf::from(path))
+      )
+   }
+
+   fn pick_font_path() -> Option<PathBuf> {
+      pick_path(
+         "Choose a GumiCord Font",
+         "Fonts | *.ttf *.otf *.ttc *.otc",
+         "*.ttf;*.otf;*.ttc;*.otc|Fonts",
+      )
    }
 
    fn notify(title: &str, body: &str) {
