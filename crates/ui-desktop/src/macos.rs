@@ -580,14 +580,14 @@ struct Shortcut {
    run:       fn(),
 }
 
-/// Sunbird's shortcuts while Discord is focused: Command-Shift-I opens its
+/// Sunbird's shortcuts while Discord is focused: Command-Shift-C opens its
 /// `DevTools`, which Discord leaves free. Matched by physical key code so
 /// non-Latin layouts (Russian, Greek, etc.) trigger the same key.
-const KVK_ANSI_I: u16 = 0x22;
+const KVK_ANSI_C: u16 = 0x08;
 const SHORTCUTS: [Shortcut; 1] = [Shortcut {
    modifiers: COMMAND_SHIFT,
-   code:      KVK_ANSI_I,
-   label:     "i",
+   code:      KVK_ANSI_C,
+   label:     "c",
    run:       crate::open_devtools,
 }];
 
@@ -714,6 +714,6 @@ fn start_shortcuts() {
    if monitor.is_null() {
       log::info!("shortcuts: AppKit refused the key monitor");
    } else {
-      log::info!("shortcuts: Command-Shift-I opens DevTools");
+      log::info!("shortcuts: Command-Shift-C opens DevTools");
    }
 }

@@ -608,7 +608,7 @@ unsafe extern "system" fn tray_wnd_proc(
                unsafe {
                   let menu = CreatePopupMenu();
                   if !menu.is_null() {
-                     let devtools_lbl = wide("Open DevTools\tCtrl+Shift+I");
+                     let devtools_lbl = wide("Open DevTools\tCtrl+Shift+C");
                      let reload_lbl = wide("Reload All Plugins");
                      let update_lbl = wide("Check for Updates");
                      let copy_lbl = wide("Copy DevTools URL");

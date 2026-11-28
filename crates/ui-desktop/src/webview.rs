@@ -1,35 +1,38 @@
-//! Lightweight Discord main-window subclass for Desktop Phoenix.
+//! Keyboard shortcuts in Discord's main window for Desktop Phoenix.
 //!
-//! Subclasses Discord's main GPUI `HWND` so pressing `Ctrl+Shift+I` while
-//! Discord Phoenix is focused opens the Sunbird `DevTools` / Runtime Console
-//! without registering a global hotkey that would steal `Ctrl+Shift+I` from
-//! browsers or editors. Plugin shortcuts (`phoenix.ui.addShortcut`) come
-//! through the same subclass.
+//! Pressing `Ctrl+Shift+C` while Discord Phoenix is focused opens the Sunbird
+//! `DevTools` / Runtime Console without a global hotkey that would steal it
+//! from browsers or editors, and plugin shortcuts (`phoenix.ui.addShortcut`)
+//! come the same way.
+//!
+//! A `WH_GETMESSAGE` hook on the window's thread sees each key as it leaves
+//! the queue. Subclassing the window would need a call on that thread, and
+//! `SetWindowSubclass` from any other fails, which left the shortcut unattached.
 
 use std::{
    ffi::c_void,
    ptr,
    sync::atomic::{
       AtomicBool,
-      AtomicUsize,
       Ordering,
    },
    thread,
    time::Duration,
 };
 
-const WM_NCDESTROY: u32 = 0x0082;
+const WM_NULL: u32 = 0x0000;
 const WM_KEYDOWN: u32 = 0x0100;
 const WM_SYSKEYDOWN: u32 = 0x0104;
+const WH_GETMESSAGE: i32 = 3;
+const HC_ACTION: i32 = 0;
+/// The message is leaving the queue, so each key press is seen once.
+const PM_REMOVE: usize = 1;
 
 const VK_CONTROL: i32 = 0x11;
 const VK_SHIFT: i32 = 0x10;
 const VK_MENU: i32 = 0x12;
 
-const SUBCLASS_ID: usize = 0x5342_4454; // "SBDT"
-
 static WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
-static DISCORD_HWND: AtomicUsize = AtomicUsize::new(0);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -40,31 +43,27 @@ struct Rect {
    bottom: i32,
 }
 
+/// The fields of a Win32 `MSG` the hook reads and rewrites, which open it.
+#[repr(C)]
+struct Msg {
+   hwnd:    *mut c_void,
+   message: u32,
+   wparam:  usize,
+   lparam:  isize,
+}
+
+type HookProc = unsafe extern "system" fn(i32, usize, isize) -> isize;
+
 #[link(name = "user32")]
 unsafe extern "system" {
    fn EnumWindows(cb: unsafe extern "system" fn(*mut c_void, isize) -> i32, lparam: isize) -> i32;
    fn GetWindowThreadProcessId(hwnd: *mut c_void, pid: *mut u32) -> u32;
-   fn IsWindow(hwnd: *mut c_void) -> i32;
    fn IsWindowVisible(hwnd: *mut c_void) -> i32;
    fn GetClassNameW(hwnd: *mut c_void, buf: *mut u16, max: i32) -> i32;
    fn GetClientRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
    fn GetKeyState(vk: i32) -> i16;
-}
-
-#[link(name = "comctl32")]
-unsafe extern "system" {
-   fn SetWindowSubclass(
-      hwnd: *mut c_void,
-      proc: unsafe extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize,
-      id: usize,
-      ref_data: usize,
-   ) -> i32;
-   fn RemoveWindowSubclass(
-      hwnd: *mut c_void,
-      proc: unsafe extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize,
-      id: usize,
-   ) -> i32;
-   fn DefSubclassProc(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+   fn SetWindowsHookExW(id: i32, proc: HookProc, module: *mut c_void, thread: u32) -> *mut c_void;
+   fn CallNextHookEx(hook: *mut c_void, code: i32, wparam: usize, lparam: isize) -> isize;
 }
 
 #[link(name = "kernel32")]
@@ -72,47 +71,44 @@ unsafe extern "system" {
    fn GetCurrentProcessId() -> u32;
 }
 
-unsafe extern "system" fn discord_subclass_proc(
-   hwnd: *mut c_void,
-   msg: u32,
-   wparam: usize,
-   lparam: isize,
-   _uid: usize,
-   _ref_data: usize,
-) -> isize {
-   // SAFETY: Win32 subclass callback executing on Discord's UI thread.
-   unsafe {
-      match msg {
-         WM_KEYDOWN | WM_SYSKEYDOWN => {
-            let is_repeat = (lparam & 0x4000_0000) != 0;
-            // Virtual key codes for letters and digits are their ASCII.
-            if let Ok(key) = u8::try_from(wparam)
-               && key.is_ascii_alphanumeric()
-               && !is_repeat
-            {
-               let shortcut = crate::Shortcut {
-                  key,
-                  ctrl: GetKeyState(VK_CONTROL) < 0,
-                  shift: GetKeyState(VK_SHIFT) < 0,
-                  alt: GetKeyState(VK_MENU) < 0,
-               };
-               if key == b'I' && shortcut.ctrl && shortcut.shift && !shortcut.alt {
-                  crate::open_devtools();
-                  return 0;
-               }
-               if (shortcut.ctrl || shortcut.alt) && crate::take_shortcut(shortcut) {
-                  return 0;
-               }
-            }
-         },
-         WM_NCDESTROY => {
-            DISCORD_HWND.store(0, Ordering::Release);
-            RemoveWindowSubclass(hwnd, discord_subclass_proc, SUBCLASS_ID);
-         },
-         _ => {},
+/// Runs on Discord's UI thread for each message it takes from its queue.
+unsafe extern "system" fn key_hook(code: i32, wparam: usize, lparam: isize) -> isize {
+   if code == HC_ACTION && wparam == PM_REMOVE && lparam != 0 {
+      // SAFETY: for `WH_GETMESSAGE`, `lparam` is the `MSG` being retrieved,
+      // which the hook may rewrite before the thread dispatches it.
+      let msg = unsafe { &mut *(lparam as *mut Msg) };
+      if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN) && take_key(msg.wparam, msg.lparam) {
+         // Taken: Discord gets nothing to dispatch.
+         msg.message = WM_NULL;
       }
-      DefSubclassProc(hwnd, msg, wparam, lparam)
    }
+   // SAFETY: passes the message on to the rest of the thread's hooks.
+   unsafe { CallNextHookEx(ptr::null_mut(), code, wparam, lparam) }
+}
+
+/// Whether a key press is Sunbird's: `Ctrl+Shift+C`, or a plugin's shortcut.
+fn take_key(wparam: usize, lparam: isize) -> bool {
+   let repeat = (lparam & 0x4000_0000) != 0;
+   // Virtual key codes for letters and digits are their ASCII.
+   let Ok(key) = u8::try_from(wparam) else {
+      return false;
+   };
+   if repeat || !key.is_ascii_alphanumeric() {
+      return false;
+   }
+   // SAFETY: reads the calling thread's keyboard state.
+   let down = |vk| unsafe { GetKeyState(vk) } < 0;
+   let shortcut = crate::Shortcut {
+      key,
+      ctrl: down(VK_CONTROL),
+      shift: down(VK_SHIFT),
+      alt: down(VK_MENU),
+   };
+   if key == b'C' && shortcut.ctrl && shortcut.shift && !shortcut.alt {
+      crate::open_devtools();
+      return true;
+   }
+   (shortcut.ctrl || shortcut.alt) && crate::take_shortcut(shortcut)
 }
 
 struct FindCtx {
@@ -165,29 +161,26 @@ fn find_discord_hwnd() -> *mut c_void {
    }
 }
 
-fn ensure_subclassed() -> *mut c_void {
-   let current = DISCORD_HWND.load(Ordering::Acquire) as *mut c_void;
-   // SAFETY: `IsWindow` safely validates any HWND handle.
-   if !current.is_null() && unsafe { IsWindow(current) } != 0 {
-      return current;
-   }
+/// Hooks the thread that owns Discord's main window, once it exists.
+fn hook_window_thread() -> bool {
    let found = find_discord_hwnd();
    if found.is_null() {
-      return ptr::null_mut();
+      return false;
    }
-   // SAFETY: attaches subclass to Discord's live top-level HWND.
-   if unsafe { SetWindowSubclass(found, discord_subclass_proc, SUBCLASS_ID, 0) } != 0 {
-      DISCORD_HWND.store(found as usize, Ordering::Release);
-      log::info!("devtools: attached Ctrl+Shift+I shortcut to Discord window ({found:p})");
-      found
-   } else {
-      ptr::null_mut()
+   // SAFETY: `found` is a live window of this process, and a null module is
+   // what a thread hook in this process's own code takes.
+   let hooked = unsafe {
+      let thread = GetWindowThreadProcessId(found, ptr::null_mut());
+      thread != 0 && !SetWindowsHookExW(WH_GETMESSAGE, key_hook, ptr::null_mut(), thread).is_null()
+   };
+   if hooked {
+      log::info!("devtools: Ctrl+Shift+C and plugin shortcuts hooked on Discord's window thread");
    }
+   hooked
 }
 
-/// Starts a lightweight background watcher that attaches our subclass to
-/// Discord's main window as soon as GPUI opens it, so `Ctrl+Shift+I` works
-/// immediately.
+/// Starts a background watcher that hooks Discord's main window thread as
+/// soon as GPUI opens the window, so `Ctrl+Shift+C` works right away.
 pub fn start_window_hook() {
    if WATCHER_STARTED.swap(true, Ordering::AcqRel) {
       return;
@@ -195,11 +188,16 @@ pub fn start_window_hook() {
    let _ = thread::Builder::new()
       .name("sunbird-hwnd".to_owned())
       .spawn(|| {
-         for _ in 0..120 {
-            if !ensure_subclassed().is_null() {
-               return;
+         for _ in 0..240 {
+            if hook_window_thread() {
+               // Windows drops a hook when the thread that set it exits, so
+               // this one stays, asleep, for as long as Discord runs.
+               loop {
+                  thread::park();
+               }
             }
             thread::sleep(Duration::from_millis(250));
          }
+         log::warn!("devtools: Discord's window never appeared, Ctrl+Shift+C stays off");
       });
 }

@@ -196,11 +196,11 @@ pub fn start_tray(config: TrayConfig) {
 }
 
 /// The `DevTools` shortcut as Sunbird's pages name it: Command on macOS, where
-/// Control-Shift-I would be out of place, Control elsewhere.
+/// Control-Shift-C would be out of place, Control elsewhere.
 pub const DEVTOOLS_SHORTCUT: &str = if cfg!(target_os = "macos") {
-   "Cmd+Shift+I"
+   "Cmd+Shift+C"
 } else {
-   "Ctrl+Shift+I"
+   "Ctrl+Shift+C"
 };
 
 /// A letter or digit pressed with Control or Alt while Discord's main window

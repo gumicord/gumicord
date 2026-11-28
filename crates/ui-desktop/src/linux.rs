@@ -245,7 +245,7 @@ impl DesktopHost for Host {
       static STARTED: Once = Once::new();
       STARTED.call_once(|| {
          if let Err(err) = start_indicator() {
-            log::info!("tray: {err}, press Ctrl+Shift+I in Discord for Sunbird DevTools");
+            log::info!("tray: {err}, press Ctrl+Shift+C in Discord for Sunbird DevTools");
          }
       });
    }
@@ -305,7 +305,7 @@ fn start_indicator() -> Result<(), Error> {
          drop(stdin);
          if child.wait().is_ok_and(|status| !status.success()) {
             log::info!(
-               "tray: needs python3 with GTK 3 and AppIndicator bindings; press Ctrl+Shift+I in \
+               "tray: needs python3 with GTK 3 and AppIndicator bindings; press Ctrl+Shift+C in \
                 Discord for Sunbird DevTools"
             );
          }
