@@ -4,6 +4,18 @@ Phoenix Unlock patches Phoenix, Discord's native Rust client, and runs TypeScrip
 
 Read this file before changing code. Every fact here cost someone hours to learn.
 
+## Specs
+
+Behavior and acceptance live in `spec/`, not in this file. `spec/README.md` is
+the index, `spec/TEMPLATE.md` is the format, and each numbered file owns one
+area (product, architecture, plugins, themes, fonts, settings, security, build,
+roadmap). Add or change a requirement with a stable ID (`FONT-`, `PLUG-`,
+`THEME-`, `SEC-`, `BUILD-`, `PROD-`, `ARCH-`, `UI-`) before writing code, then
+record the evidence in the spec's verification table. This file stays the
+operational map (commands, host internals, style); the specs define what the
+product does and how a change is proven. If code and spec disagree, fix one in
+the same change.
+
 ## Hard rules
 
 - Credentials: Phoenix's HTTP requests cross `GuestHost.invoke` carrying the user's `authorization` header. Never log, print, or save invoke frames, dispatch frames, or request headers. Filter before writing anything to disk and delete any capture that holds a token (`discord.rs` keeps session headers in memory only).

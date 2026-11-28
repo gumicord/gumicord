@@ -42,6 +42,11 @@
 !docs/phoenix-*.json
 !docs/phoenix-*.md
 
+!spec/
+!spec/*.md
+!spec/design/
+!spec/design/*.md
+
 !frida/
 !frida/*.js
 !frida/*.mjs
