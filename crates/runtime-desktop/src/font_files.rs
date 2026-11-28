@@ -172,7 +172,11 @@ pub fn on_resolve_font(text_system: usize) {
    {
       return;
    }
+   // Attempt once per process, even if validation fails, so a bad layout does
+   // not re-run (and re-log) on every text layout.
+   let _ = REGISTERED.set(());
    let Ok(image) = phoenix_runtime::target() else {
+      trace("target() failed");
       return;
    };
    let readable = |addr: usize| image.segments.iter().any(|s| s.contains(addr));
@@ -183,14 +187,19 @@ pub fn on_resolve_font(text_system: usize) {
          .any(|s| s.executable && s.contains(addr))
    };
    // `platform_text_system: Arc<dyn PlatformTextSystem>` is the first field: a
-   // fat pointer of (data, vtable).
-   // SAFETY: `text_system` is the live `&TextSystem` the observer received, and
-   // the fields are validated against the image before any call.
+   // fat pointer of (data, vtable). `data` is the heap-allocated text system, so
+   // it is only checked for non-null; `vtable` is a static in the image's
+   // `.rdata`, and the two slots are code pointers, so those are checked against
+   // the image. A wrong field offset leaves `vtable` outside the image and fails
+   // the readable check, so it falls closed instead of calling garbage.
+   // SAFETY: `text_system` is the live `&TextSystem` the observer received.
    let (data, vtable) = unsafe {
       let arc = text_system as *const (*mut u8, *const usize);
       ((*arc).0 as usize, (*arc).1 as usize)
    };
-   if !readable(data) || !readable(vtable) {
+   trace(&format!("data={data:#x} vtable={vtable:#x}"));
+   if data == 0 || !readable(vtable) {
+      trace("vtable not in image (wrong TextSystem layout?)");
       return;
    }
    // `add_fonts` is vtable slot 0; `font_id` is slot 3, a known code pointer.
@@ -199,14 +208,40 @@ pub fn on_resolve_font(text_system: usize) {
       let slot = |index: usize| *(vtable as *const usize).add(index);
       (slot(0), slot(3))
    };
+   trace(&format!("add_fonts={add_fonts:#x} font_id={font_id:#x}"));
    if !executable(add_fonts) || !executable(font_id) {
+      trace("add_fonts/font_id not executable");
       return;
    }
    let Some(bytes) = PENDING.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+      trace("pending taken by another thread");
       return;
    };
-   let _ = REGISTERED.set(());
+   trace(&format!("registering {} bytes", bytes.len()));
    register(data, add_fonts, &bytes);
+}
+
+/// Appends a diagnostic line to `home/font-register.log`, so a failed
+/// registration can be read back on a device where GumiCord's stderr is lost.
+fn trace(message: &str) {
+   use std::io::Write as _;
+   let Some(path) = home().map(|home| home.join("font-register.log")) else {
+      return;
+   };
+   if let Some(parent) = path.parent() {
+      let _ = fs::create_dir_all(parent);
+   }
+   let line = format!(
+      "{}: {message}\n",
+      std::time::SystemTime::now()
+         .duration_since(std::time::UNIX_EPOCH)
+         .map_or(0, |d| d.as_secs())
+   );
+   let _ = std::fs::OpenOptions::new()
+      .create(true)
+      .append(true)
+      .open(&path)
+      .and_then(|mut file| file.write_all(line.as_bytes()));
 }
 
 /// `DirectWriteTextSystem`'s `add_fonts` slot: `fn(&self, Vec<Cow>) ->
@@ -230,10 +265,17 @@ fn register(data: usize, add_fonts: usize, bytes: &[u8]) {
    });
    match result {
       Ok(ptr) if ptr.is_null() => {
+         trace("add_fonts ok");
          log::info!("gumicord fonts: registered a font with DirectWrite");
       },
-      Ok(_) => log::warn!("gumicord fonts: DirectWrite add_fonts returned an error"),
-      Err(_) => log::warn!("gumicord fonts: DirectWrite add_fonts panicked"),
+      Ok(_) => {
+         trace("add_fonts returned an error");
+         log::warn!("gumicord fonts: DirectWrite add_fonts returned an error");
+      },
+      Err(_) => {
+         trace("add_fonts panicked");
+         log::warn!("gumicord fonts: DirectWrite add_fonts panicked");
+      },
    }
    // The callee owns the by-value `Vec`; forgetting ours avoids a double free.
    std::mem::forget(fonts);
