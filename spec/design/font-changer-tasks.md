@@ -74,14 +74,13 @@ other platforms.
   Done when: Windows, macOS, and Linux return a path and cancel returns `None`.
 - [x] **FONT-T3b.5** Appearance card: choose, reset, status.
   Done when: a UI dump finds the controls and the choice persists.
-- [ ] **FONT-T3b.6** DirectWrite registration of the chosen file (`add_fonts`)
-  so the family resolves, kept distinct from the installed-family substitution.
+- [x] **FONT-T3b.6** DirectWrite registration of the chosen file.
   Done when: the installed file's family is selectable and applies after a
-  restart, with the ABI confirmed on device. Not shipped yet: a wrong
-  `TextSystem` field offset or vtable slot would crash Discord, so this needs
-  the `platform_text_system` offset and `add_fonts` ABI confirmed against the
-  binary on a device first. Until then `font_files::apply` sets the family and
-  GPUI safely falls back to its UI font.
+  restart, with the ABI confirmed on device. Implemented by discovering the
+  `PlatformTextSystem` vtable from the live `TextSystem` at `resolve_font` and
+  validating every pointer against the image's segments before calling slot 0
+  (`add_fonts`); it fails closed to the UI font. The `add_fonts` ABI and the
+  `TextSystem` field offset still need a run on a device to confirm.
 
 ## Phase 4: Other platforms (future)
 

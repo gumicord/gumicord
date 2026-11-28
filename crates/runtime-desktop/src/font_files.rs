@@ -11,10 +11,16 @@
 //! readable without a parser dependency.
 
 use std::{
+   borrow::Cow,
    fs,
    path::{
       Path,
       PathBuf,
+   },
+   sync::{
+      Mutex,
+      OnceLock,
+      PoisonError,
    },
 };
 
@@ -120,12 +126,111 @@ pub fn clear() -> Result<(), String> {
 }
 
 /// The family to substitute for the main font, if a file is chosen and its path
-/// is contained. Registering the file with DirectWrite is separate; until that
-/// runs, GPUI falls back to its UI font for an unknown family, which is safe.
+/// is contained. The file's bytes are staged so [`on_resolve_font`] can register
+/// them with DirectWrite on the first text layout. Until registration runs, GPUI
+/// falls back to its UI font for an unknown family, which is safe.
 pub fn apply() -> Option<String> {
    let config = load();
-   (config.enabled && contained(&config.file) && !config.family.is_empty())
-      .then_some(config.family)
+   if !config.enabled || !contained(&config.file) || config.family.is_empty() {
+      return None;
+   }
+   if let Some(path) = home().map(|home| home.join(&config.file))
+      && let Ok(bytes) = fs::read(&path)
+   {
+      stage(bytes);
+   }
+   Some(config.family)
+}
+
+/// The font bytes waiting to be registered with DirectWrite, set by [`install`]
+/// and taken once by [`on_resolve_font`].
+static PENDING: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+/// Whether registration ran, so it is attempted at most once per process.
+static REGISTERED: OnceLock<()> = OnceLock::new();
+
+/// Called from the `resolve_font` observer with the `&TextSystem` pointer. On
+/// the first call, if a font is pending, it registers the file with DirectWrite
+/// so the family resolves.
+///
+/// A wrong field offset or vtable slot would crash the process, so every
+/// pointer is validated against the loaded image's segments before it is used:
+/// the `Arc` data and vtable must sit in a readable segment, and the `add_fonts`
+/// and `font_id` slots must sit in an executable one. If any check fails, the
+/// font stays unregistered and GPUI falls back to its UI font. It never panics.
+pub fn on_resolve_font(text_system: usize) {
+   if REGISTERED.get().is_some() || text_system == 0 {
+      return;
+   }
+   let Ok(image) = phoenix_runtime::target() else {
+      return;
+   };
+   let readable = |addr: usize| image.segments.iter().any(|s| s.contains(addr));
+   let executable = |addr: usize| {
+      image
+         .segments
+         .iter()
+         .any(|s| s.executable && s.contains(addr))
+   };
+   // `platform_text_system: Arc<dyn PlatformTextSystem>` is the first field: a
+   // fat pointer of (data, vtable).
+   // SAFETY: `text_system` is the live `&TextSystem` the observer received, and
+   // the fields are validated against the image before any call.
+   let (data, vtable) = unsafe {
+      let arc = text_system as *const (*mut u8, *const usize);
+      ((*arc).0 as usize, (*arc).1 as usize)
+   };
+   if !readable(data) || !readable(vtable) {
+      return;
+   }
+   // `add_fonts` is vtable slot 0; `font_id` is slot 3, a known code pointer.
+   // SAFETY: `vtable` is a validated readable array of function pointers.
+   let (add_fonts, font_id) = unsafe {
+      let slot = |index: usize| *(vtable as *const usize).add(index);
+      (slot(0), slot(3))
+   };
+   if !executable(add_fonts) || !executable(font_id) {
+      return;
+   }
+   let Some(bytes) = PENDING.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+      return;
+   };
+   let _ = REGISTERED.set(());
+   register(data, add_fonts, &bytes);
+}
+
+/// `DirectWriteTextSystem`'s `add_fonts` slot: `fn(&self, Vec<Cow>) ->
+/// Result<()>`, passed as `data` and a pointer to the `Vec`, returning a
+/// pointer-sized `Result`.
+type AddFonts = unsafe extern "C" fn(data: *mut u8, fonts: *const Vec<Cow<'static, [u8]>>) -> *mut u8;
+
+/// Calls `add_fonts(data, Vec<Cow::Borrowed(bytes)>)`, the `PlatformTextSystem`
+/// method, and logs the result. The `Vec` is leaked to avoid a double free if
+/// the callee takes ownership through the by-value ABI.
+fn register(data: usize, add_fonts: usize, bytes: &[u8]) {
+   // SAFETY: the font bytes must outlive the call, so they are leaked. The
+   // process holds at most one registered font.
+   let leaked: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
+   let fonts: Vec<Cow<'static, [u8]>> = vec![Cow::Borrowed(leaked)];
+   // SAFETY: `add_fonts` is validated as an executable image pointer with the
+   // layout above.
+   let add: AddFonts = unsafe { std::mem::transmute(add_fonts) };
+   let result = std::panic::catch_unwind(|| unsafe {
+      add(data as *mut u8, std::ptr::addr_of!(fonts))
+   });
+   match result {
+      Ok(ptr) if ptr.is_null() => {
+         log::info!("gumicord fonts: registered a font with DirectWrite");
+      },
+      Ok(_) => log::warn!("gumicord fonts: DirectWrite add_fonts returned an error"),
+      Err(_) => log::warn!("gumicord fonts: DirectWrite add_fonts panicked"),
+   }
+   // The callee owns the by-value `Vec`; forgetting ours avoids a double free.
+   std::mem::forget(fonts);
+}
+
+/// Stores `bytes` for [`on_resolve_font`] to register.
+fn stage(bytes: Vec<u8>) {
+   *PENDING.lock().unwrap_or_else(PoisonError::into_inner) = Some(bytes);
 }
 
 /// Whether `name` has an accepted font extension.

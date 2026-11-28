@@ -161,3 +161,41 @@ fonts can be chosen, which the spec accepts.
   observe? That needs a per-platform design note and hardware.
 - Should the observer also cover a future `gg sans` weight or width variant?
 - Is a runtime-owned persistence path needed, or is plugin storage enough?
+
+## File registration (M8, GumiCord divergence)
+
+The file installer adds a font file to DirectWrite so its family resolves, then
+lets the substitution above target it. It does not need a hardcoded locator: the
+`PlatformTextSystem` vtable is discovered from the live object.
+
+`TextSystem` (gpui-pre 0.3.12) has `platform_text_system: Arc<dyn
+PlatformTextSystem>` as its first field, so from the `&TextSystem` the
+`resolve_font` observer receives:
+
+```text
+self + 0x00  Arc data pointer   -> DirectWriteTextSystem
+self + 0x08  Arc vtable pointer
+vtable + 0x00  add_fonts  (slot 0)
+vtable + 0x18  font_id    (slot 3, used only as a sanity check)
+```
+
+`font_files::on_resolve_font` runs once, on the first `resolve_font` call after
+a file is staged (at startup, from `fonts.conf`):
+
+1. Read `(data, vtable)` from `self`.
+2. Validate `data` and `vtable` sit in a readable image segment, and `add_fonts`
+   and `font_id` in an executable one, using `phoenix_runtime::target()`. A
+   wrong field offset fails these checks, so it falls closed to the UI font
+   instead of calling garbage.
+3. Build `Vec<Cow<'static, [u8]>>` from the leaked file bytes and call slot 0
+   with `data` and a pointer to the `Vec`, the `fn(&self, Vec<Cow>) ->
+   Result<()>` layout. The `Vec` is forgotten to avoid a double free through the
+   by-value ABI.
+4. Log success or the error; never panic (the call is wrapped in
+   `catch_unwind`).
+
+The file bytes are staged by `font_files::apply` at startup, so the choice
+applies on the next start, matching the settings text. The substitution then
+uses the file's family for `gg sans`/`ABC Ginto`, exactly as an installed family
+would. The remaining unknown is the `add_fonts` ABI and the field offset on the
+real binary, which the segment validation guards but a device run must confirm.
