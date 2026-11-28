@@ -218,7 +218,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    located::load(&image, home);
    let ix = located::LazyIndex::new(&image);
    critical("access_gate", open_access_gate(&image, &ix));
-   open_gate_extras(&image);
+   open_gate_extras(&image, &ix);
    settings::install(&image, &ix);
    critical(
       "gpui",
@@ -319,8 +319,9 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
 pub fn open_gate_only() -> Result<(), Error> {
    phoenix_runtime::set_platform(&Desktop);
    let image = phoenix_runtime::target()?;
-   let _ = open_access_gate(&image, &located::LazyIndex::new(&image));
-   open_gate_extras(&image);
+   let ix = located::LazyIndex::new(&image);
+   let _ = open_access_gate(&image, &ix);
+   open_gate_extras(&image, &ix);
    #[cfg(windows)]
    restart::install(&image);
    Ok(())
@@ -392,11 +393,13 @@ fn open_access_gate(
 
 /// What opens beside the gate: message alerts a gated client drops, and on
 /// macOS the webview stacking hCaptcha needs.
-fn open_gate_extras(image: &Image<'static>) {
+fn open_gate_extras(image: &Image<'static>, ix: &located::LazyIndex<'_>) {
    if X86_CODE {
       health::feature("notification_gate", || open_notification_gate(image));
    } else {
-      health::feature("notification_gate", || close_enforced(image));
+      health::feature("notification_gate", || close_enforced(image, ix));
+      // Linux's webviews have no frame to order under.
+      #[cfg(target_os = "macos")]
       health::feature("webview_pages", || keep_pages_over_frame(image));
    }
 }
@@ -404,7 +407,20 @@ fn open_gate_extras(image: &Image<'static>) {
 /// Makes macOS's `client_access::enforced` answer false. `push_access` asks it
 /// without the access function and drops every message alert for a gated
 /// account, notifications and their sounds included.
-fn close_enforced(image: &Image<'static>) {
+#[cfg_attr(
+   not(target_os = "linux"),
+   expect(
+      unused_variables,
+      reason = "macOS reads `enforced` off the access read"
+   )
+)]
+fn close_enforced(image: &Image<'static>, ix: &located::LazyIndex<'_>) {
+   // Linux's access read doesn't call `enforced`, which is found by shape.
+   #[cfg(target_os = "linux")]
+   let enforced = located::get("locate::elf_access_enforced", || {
+      phoenix_sigs::locate::elf_access_enforced(ix).map(|func| func.start)
+   });
+   #[cfg(not(target_os = "linux"))]
    let enforced = phoenix_sigs::macos::access_read(image)
       .and_then(|read| phoenix_sigs::macos::access_enforced(image, read));
    // SAFETY: as for the access function in `open_access_gate`.
@@ -418,6 +434,7 @@ fn close_enforced(image: &Image<'static>) {
 /// Keeps macOS embedded webviews above `GPUIView` so mouse clicks reach
 /// interactive modals like hCaptcha (release builds ignore
 /// `LIBDISCORD_MAC_PAGES_OVER_FRAME`).
+#[cfg(target_os = "macos")]
 fn keep_pages_over_frame(image: &Image<'static>) {
    let func = match phoenix_sigs::macos::pages_under_frame(image) {
       Ok(func) => func,
