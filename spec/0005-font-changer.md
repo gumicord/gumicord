@@ -76,8 +76,9 @@ does.
 Settings -> GumiCord -> General & Updates has an Appearance card that works with
 all plugins disabled:
 
-- A **System font** dropdown lists installed families (English names, sorted);
-  picking one applies it immediately and persists in `fonts.conf`.
+- A **System font** row opens a popup chooser (a native sheet, so the page does
+  not grow) listing installed families; picking one applies it immediately and
+  persists in `fonts.conf`.
 - A **Font file** button installs a `.ttf`/`.otf`/`.ttc`/`.otc` file (validated,
   copied under `home/fonts`, registered with DirectWrite) and applies after a
   restart.

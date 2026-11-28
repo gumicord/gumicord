@@ -306,7 +306,6 @@ struct UiState {
    expanded_plugins: HashSet<String>,
    open_select:      Option<(String, String)>,
    open_groups:      HashSet<CatalogGroup>,
-   show_fonts:       bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -325,7 +324,6 @@ impl Default for UiState {
          expanded_plugins: HashSet::new(),
          open_select:      None,
          open_groups:      HashSet::from([CatalogGroup::Desktop]),
-         show_fonts:       false,
       }
    }
 }
@@ -374,7 +372,6 @@ enum Action {
    ChooseFontFile,
    ResetFontFile,
    ToggleSystemFonts,
-   UseSystemFont(String),
 }
 
 static ACTIONS: LazyLock<Mutex<Vec<Action>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -562,14 +559,33 @@ unsafe extern "C" fn button_callback(
             crate::modal::force_redraw();
          },
          Action::ToggleSystemFonts => {
-            let mut ui = UI_STATE.lock().unwrap_or_else(PoisonError::into_inner);
-            ui.show_fonts = !ui.show_fonts;
-         },
-         Action::UseSystemFont(family) => {
-            crate::font_files::use_system(&family);
-            crate::gpui_font::set(&family, "");
-            phoenix_ui_desktop::toast(&format!("Font: {family}"));
-            crate::modal::force_redraw();
+            std::thread::spawn(|| {
+               let families = crate::font_files::system_families();
+               if families.is_empty() {
+                  phoenix_ui_desktop::toast("No installed fonts found.");
+                  return;
+               }
+               let options = families
+                  .iter()
+                  .map(|family| crate::modal::ChoiceOption {
+                     label:  family.clone(),
+                     danger: false,
+                  })
+                  .collect::<Vec<_>>();
+               let choice = crate::modal::open_choice(
+                  "Choose a Font".to_owned(),
+                  None,
+                  options,
+               );
+               if let Some(index) = choice.wait(std::time::Duration::from_secs(600))
+                  && let Some(family) = families.get(usize::try_from(index).unwrap_or(usize::MAX))
+               {
+                  crate::font_files::use_system(family);
+                  crate::gpui_font::set(family, "");
+                  phoenix_ui_desktop::toast(&format!("Font: {family}"));
+                  crate::modal::force_redraw();
+               }
+            });
          },
          Action::PressButton { plugin, key } => phoenix_runtime::press(&plugin, &key),
          Action::InstallCatalog(name) => {
@@ -2422,60 +2438,22 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    } else {
       "Using Discord's default fonts.".to_owned()
    };
-   let show_fonts = UI_STATE
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .show_fonts;
    let mut font_card = b.card(10.0, 16.0, 8.0, 0.20);
    font_card = b.push_div(font_card, b.text_block("Appearance", &font_status));
    if fonts_supported {
       font_card = b.push_div(font_card, b.divider());
-      let trigger = if show_fonts {
-         format!("{current} ▴")
-      } else {
-         format!("{current} ▾")
-      };
       font_card = b.push_div(
          font_card,
          b.action_row(
             "gumicord-font-system",
             "System font",
-            "Pick an installed font. Applies immediately.",
-            &trigger,
-            if show_fonts {
-               BtnVariant::Primary
-            } else {
-               BtnVariant::Secondary
-            },
+            "Pick an installed font from a popup. Applies immediately.",
+            &current,
+            BtnVariant::Secondary,
             BtnSize::Small,
             Action::ToggleSystemFonts,
          ),
       );
-      if show_fonts {
-         let families = crate::font_files::system_families();
-         let mut menu = b.card(6.0, 8.0, 6.0, 0.24);
-         for family in &families {
-            let selected = family == &current;
-            let label = if selected {
-               format!("✓  {family}")
-            } else {
-               family.clone()
-            };
-            menu = b.push_button(
-               menu,
-               &format!("gumicord-font-opt-{family}"),
-               &label,
-               if selected {
-                  BtnVariant::Primary
-               } else {
-                  BtnVariant::Secondary
-               },
-               BtnSize::Small,
-               Action::UseSystemFont(family.clone()),
-            );
-         }
-         font_card = b.push_div(font_card, menu);
-      }
       if crate::font_files::file_install_supported() {
          font_card = b.push_div(font_card, b.divider());
          font_card = b.push_div(
