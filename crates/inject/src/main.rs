@@ -393,13 +393,9 @@ mod windows {
       {
          no_runtime = true;
       }
-      let launcher = if explicit.is_some() {
-         env::current_exe()?
-      } else {
-         home.join("gumicord.exe")
-      };
+      let launcher = home.join("gumicord.exe");
       let dll = if let Some(path) = &explicit {
-         PathBuf::from(path)
+         install_local(&local, &home, Path::new(path))?
       } else if let Some(dll) = install(&local, &home, self_updated)? {
          dll
       } else {
@@ -450,7 +446,7 @@ mod windows {
          }
       }
 
-      set_restart_env(&launcher, explicit.as_ref().map(|_| dll.as_path()), no_runtime);
+      set_restart_env(&launcher, None, no_runtime);
       launch(&exe, &app, &dll, &args)
    }
 
@@ -598,15 +594,20 @@ mod windows {
       }
       let updated = site().and_then(|site| {
          if site.is_empty() {
-            // No GumiCord site yet: use the local loader, and say so when
-            // there is none instead of fetching another project's.
-            return if dll.is_file() {
-               Ok(true)
-            } else {
-               misstep::bail!(
+            // No GumiCord site yet: use the local loader. Fall back to a
+            // loader shipped next to the launcher before giving up.
+            if dll.is_file() {
+               return Ok(true);
+            }
+            return match local_dll_next_to(&me) {
+               Some(src) => {
+                  fs::copy(&src, &dll).context("copying the local phoenix.dll")?;
+                  Ok(true)
+               },
+               None => misstep::bail!(
                   "phoenix.dll is not installed at {} and GumiCord has no update site yet",
                   dll.display()
-               )
+               ),
             };
          }
          let manifest =
@@ -631,6 +632,35 @@ mod windows {
 
    /// Replaces `launcher` with the site's when its CRC-32 is not `expected`,
    /// and starts the new one with this one's arguments. True once it runs.
+   /// Installs from a local loader: copies the launcher and `src` into `home`,
+   /// adds shortcuts, and returns the installed `phoenix.dll`. This is the
+   /// offline path, so a release with the loader beside the launcher installs
+   /// without a site.
+   fn install_local(local: &Path, home: &Path, src: &Path) -> misstep::Result<PathBuf> {
+      fs::create_dir_all(home)?;
+      let launcher = home.join("gumicord.exe");
+      let me = env::current_exe()?;
+      if !same_file(&me, &launcher) {
+         fs::copy(&me, &launcher).context("copying the launcher")?;
+      }
+      let _ = crate::shortcuts::sync(local, &launcher, false);
+      let dll = home.join("phoenix.dll");
+      if !same_file(src, &dll) {
+         fs::copy(src, &dll).context("copying phoenix.dll")?;
+      }
+      Ok(dll)
+   }
+
+   /// A loader shipped next to the launcher: `phoenix.dll`, or the release's
+   /// `phoenix-windows-x86_64.dll`.
+   fn local_dll_next_to(me: &Path) -> Option<PathBuf> {
+      let dir = me.parent()?;
+      ["phoenix.dll", "phoenix-windows-x86_64.dll"]
+         .into_iter()
+         .map(|name| dir.join(name))
+         .find(|path| path.is_file())
+   }
+
    fn self_update(site: &str, launcher: &Path, expected: u32) -> misstep::Result<bool> {
       if crc32fast::hash(&fs::read(launcher)?) == expected {
          return Ok(false);

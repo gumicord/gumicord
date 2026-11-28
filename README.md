@@ -26,6 +26,8 @@ Open [gumicord.dev](https://gumicord.dev/) and pick your platform. The install m
 - **Android (9+, arm64 and armv7):** the site builds a ready-to-install GumiCord APK in your browser, either as `com.discord` or side by side as `com.discord.phoenix`, with the plugins you pick (and, if you want them, custom plugins or a Frida gadget).
 - **iOS:** the site prepares a GumiCord IPA from a decrypted Discord IPA in your browser, ready to sideload with a tool such as AltStore or Sideloadly.
 - **Windows (x86-64):** run `GumiCordSetup.exe` from the site. It installs the GumiCord launcher, which starts Discord with the mod loaded and updates itself on every launch. It also adds a no-plugin fallback shortcut for Discord builds GumiCord has not caught up with yet.
+
+  Without the site (for example from a GitHub release), put `gumicord-windows-x86_64.exe` and `phoenix-windows-x86_64.dll` in the same folder and run the launcher. It installs from the local loader, no download needed. Passing the DLL path, `gumicord-windows-x86_64.exe <path>\phoenix-windows-x86_64.dll`, installs and starts in one step.
 - **Linux (x86-64):** run the command below. It installs the GumiCord launcher and app menu entry, plus the same no-plugin fallback.
 
   ```sh
