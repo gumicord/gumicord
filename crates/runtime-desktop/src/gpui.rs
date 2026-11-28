@@ -922,11 +922,9 @@ impl Builder {
       d
    }
 
-   /// A dropdown menu below its trigger: opaque, rounded, capped in height and
-   /// scrollable. In the flow (not absolute), so it always appears at the
-   /// trigger and tracks scroll; the card grows while it is open.
-   fn popup_menu(&self, max_height: f32) -> RawDiv {
-      const SCROLL: u8 = 3;
+   /// A dropdown menu below its trigger: opaque, rounded, in the flow so it
+   /// always appears at the trigger and the settings page scrolls it.
+   fn popup_menu(&self) -> RawDiv {
       let mut d = self.v_stack(4.0);
       self.style_div(&mut d, |s| {
          s.solid_background([0.58, 0.06, 0.18, 1.0]);
@@ -934,9 +932,6 @@ impl Builder {
          s.lengths(&s.at.corner_radii, gpui_px(6.0));
          s.lengths(&s.at.padding, gpui_px(6.0));
          s.hsla(s.at.border_color, [0.62, 0.05, 0.55, 0.30]);
-         s.length(s.at.size[1], gpui_px(max_height));
-         s.set(s.at.overflow_x, SCROLL);
-         s.set(s.at.overflow_x + 4, SCROLL);
       });
       d
    }
@@ -2672,7 +2667,15 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
       );
       if show_fonts {
          let families = crate::gpui_font::families();
-         let mut menu = b.popup_menu(220.0);
+         let mut menu = b.popup_menu();
+         menu = b.push_button(
+            menu,
+            "gumicord-font-opt-system",
+            "✓  System (default)",
+            BtnVariant::Secondary,
+            BtnSize::Small,
+            Action::UseSystemFont(String::new()),
+         );
          for family in &families {
             menu = b.push_button(
                menu,
