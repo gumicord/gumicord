@@ -353,7 +353,10 @@ fn request_layout_in(code: &[Insn]) -> Found<RequestLayout> {
             }
             qregs = [None; 32];
          },
-         Insn::Adrp { rd, .. } | Insn::MovN { rd, .. } | Insn::Cset { rd, .. } => {
+         Insn::Adrp { rd, .. }
+         | Insn::Adr { rd, .. }
+         | Insn::MovN { rd, .. }
+         | Insn::Cset { rd, .. } => {
             regs[usize::from(rd)] = None;
          },
          _ => {},
@@ -691,6 +694,7 @@ type Regs = [Option<Held>; 32];
 fn step(regs: &mut Regs, insn: Insn) {
    match insn {
       Insn::Adrp { rd, page } if rd != 31 => regs[usize::from(rd)] = Some(Held::Page(page)),
+      Insn::Adr { rd, target } if rd != 31 => regs[usize::from(rd)] = Some(Held::Addr(target)),
       Insn::AddImm { rd, rn, imm } if rd != 31 => {
          regs[usize::from(rd)] = pick!(in regs[usize::from(rn)],
             Some(Held::SelfAt(at)) => Held::SelfAt(at + imm),
@@ -4096,6 +4100,12 @@ pub fn scale_fade(image: &Image<'_>) -> Found<crate::desktop::ScaleFade> {
             adrp_page[r] = Some(page);
             imm_val[r] = None;
             ptr_reg[r] = None;
+         },
+         Insn::Adr { rd, target } => {
+            let r = usize::from(rd);
+            ptr_reg[r] = Some(target);
+            adrp_page[r] = None;
+            imm_val[r] = None;
          },
          Insn::AddImm { rd, rn, imm } => {
             let r = usize::from(rd);

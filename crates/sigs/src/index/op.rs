@@ -648,6 +648,7 @@ fn aarch64(code: &[u8], pc: usize) -> Vec<Step> {
                target: page,
             }
          },
+         Insn::Adr { rd, target } => Op::Addr { reg: rd, target },
          Insn::AddImm { rd, rn, imm } => {
             match page(rn) {
                Some(page) => {

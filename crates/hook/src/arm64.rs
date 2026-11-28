@@ -17,6 +17,11 @@ pub enum Insn {
       rd:   Reg,
       page: usize,
    },
+   /// `adr rd, target`, which ELF linkers relax an in-reach `adrp; add` to.
+   Adr {
+      rd:     Reg,
+      target: usize,
+   },
    /// `add rd, rn, #imm` (`mov rd, sp` included).
    AddImm {
       rd:  Reg,
@@ -163,6 +168,14 @@ pub fn decode(word: u32, pc: usize) -> Insn {
          Insn::Adrp {
             rd,
             page: (pc & !0xFFF).wrapping_add_signed(imm),
+         }
+      },
+      _ if word & 0x9F00_0000 == 0x1000_0000 => {
+         let immlo = (word >> 29) & 3;
+         let immhi = (word >> 5) & 0x7_FFFF;
+         Insn::Adr {
+            rd,
+            target: pc.wrapping_add_signed(sign_extend((immhi << 2) | immlo, 21)),
          }
       },
       // add (immediate), 32 or 64 bit, flags not set.
@@ -322,6 +335,10 @@ pub fn disasm(code: &[u8], pc: usize, count: usize) -> Vec<(usize, String)> {
       .collect()
 }
 
+#[expect(
+   clippy::too_many_lines,
+   reason = "one arm per decoded instruction form"
+)]
 fn format_insn(word: u32, pc: usize) -> String {
    let x = |r: Reg, wide: bool| {
       match (r, wide) {
@@ -366,6 +383,7 @@ fn format_insn(word: u32, pc: usize) -> String {
    };
    match decode(word, pc) {
       Insn::Adrp { rd, page } => format!("adrp {}, {page:#x}", x(rd, true)),
+      Insn::Adr { rd, target } => format!("adr {}, {target:#x}", x(rd, true)),
       Insn::AddImm { rd, rn, imm } => format!("add {}, {}, #{imm:#x}", sp(rd), sp(rn)),
       Insn::CmpImm { rn, imm, wide } => format!("cmp {}, #{imm:#x}", x(rn, wide)),
       Insn::Load {
@@ -548,7 +566,7 @@ fn scan_chunk_refs(
          },
          Insn::AddImm { rn, imm, .. } => paired(rn, imm),
          Insn::Load { rn, offset, .. } | Insn::Store { rn, offset, .. } => paired(rn, offset),
-         Insn::Bl { target } | Insn::B { target } => Some(target),
+         Insn::Adr { target, .. } | Insn::Bl { target } | Insn::B { target } => Some(target),
          _ => None,
       };
       if index >= from
