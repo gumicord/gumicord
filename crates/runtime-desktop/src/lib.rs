@@ -326,16 +326,22 @@ pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .take();
-   if let Some((image, registry)) = prepared {
-      return phoenix_runtime::start_hooked(&Desktop, image, registry, home, bundled);
-   }
-   let started = (|| {
-      let image = phoenix_runtime::target()?;
-      let registry = phoenix_runtime::hook(&image)?;
-      discord::install(&image);
-      gateway_send::install(&image);
+   let started = if let Some((image, registry)) = prepared {
       phoenix_runtime::start_hooked(&Desktop, image, registry, home, bundled)
-   })();
+   } else {
+      (|| {
+         let image = phoenix_runtime::target()?;
+         let registry = phoenix_runtime::hook(&image)?;
+         discord::install(&image);
+         gateway_send::install(&image);
+         phoenix_runtime::start_hooked(&Desktop, image, registry, home, bundled)
+      })()
+   };
+   // The runtime state (and GumiCord's home) exists now, so apply the saved
+   // font choice before the first text layout.
+   if started.is_ok() {
+      gpui::apply_font_choice();
+   }
    // Without a runtime `started` never runs, so the offer to update is made
    // here.
    if started.is_err() && !health::snapshot().critical_failures().is_empty() {

@@ -353,6 +353,7 @@ struct UiState {
    filter_open:         bool,
    catalog_filter:      Option<CatalogGroup>,
    catalog_filter_open: bool,
+   show_fonts:          bool,
 }
 
 /// The catalog's plugins by desktop support.
@@ -371,6 +372,7 @@ impl Default for UiState {
          filter_open:         false,
          catalog_filter:      None,
          catalog_filter_open: false,
+         show_fonts:          false,
       }
    }
 }
@@ -399,9 +401,41 @@ enum Action {
    InstallFromFile,
    UninstallPlugin(String),
    InstallCatalog(String),
+   ToggleSystemFonts,
+   UseSystemFont(String),
+   ResetFontFile,
 }
 
 static ACTIONS: LazyLock<Mutex<Vec<Action>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// GumiCord's font choice (`home/font.conf`), one `family=` line.
+fn font_choice_path() -> Option<std::path::PathBuf> {
+   phoenix_runtime::state().map(|state| state.home.join("font.conf"))
+}
+
+fn save_font_choice(family: &str) {
+   if let Some(path) = font_choice_path() {
+      let _ = std::fs::write(&path, format!("family={family}\n"));
+   }
+}
+
+/// Applies the saved font choice at startup, before the first text layout.
+pub fn apply_font_choice() {
+   let Some(path) = font_choice_path() else {
+      return;
+   };
+   let Ok(text) = std::fs::read_to_string(&path) else {
+      return;
+   };
+   let family = text
+      .lines()
+      .find_map(|line| line.strip_prefix("family="))
+      .unwrap_or("")
+      .trim();
+   if !family.is_empty() {
+      crate::gpui_font::set(family, "");
+   }
+}
 
 fn register_action(action: Action) -> u64 {
    let mut list = ACTIONS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -539,6 +573,26 @@ fn run(action: Action) {
             if let Err(err) = phoenix_runtime::uninstall(&name) {
                log::warn!("gumicord settings: uninstall {name}: {err}");
             }
+         },
+         Action::ToggleSystemFonts => {
+            let mut ui = UI_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+            ui.show_fonts = !ui.show_fonts;
+         },
+         Action::UseSystemFont(family) => {
+            crate::gpui_font::set(&family, "");
+            save_font_choice(&family);
+            UI_STATE
+               .lock()
+               .unwrap_or_else(PoisonError::into_inner)
+               .show_fonts = false;
+            phoenix_ui_desktop::toast(&format!("Font: {family}"));
+            crate::modal::force_redraw();
+         },
+         Action::ResetFontFile => {
+            crate::gpui_font::clear();
+            save_font_choice("");
+            phoenix_ui_desktop::toast("Font reset.");
+            crate::modal::force_redraw();
          },
          Action::InstallCatalog(name) => {
             std::thread::spawn(move || {
@@ -772,6 +826,16 @@ impl Style {
          self.put(field + 0x18, [0u64; 6]);
       }
    }
+
+   /// `Position::Absolute` with an inset and width, so the element overlays
+   /// instead of taking part in the flow (a dropdown that does not grow the
+   /// page). `top`/`left` are from the containing block, `width` its width.
+   pub fn position_absolute(&self, top: f32, left: f32, width: f32) {
+      self.set(self.at.position, 1);
+      self.length(self.at.inset[0], gpui_px(top));
+      self.length(self.at.inset[3], gpui_px(left));
+      self.length(self.at.size[0], gpui_px(width));
+   }
 }
 
 // ---------------------------------------------------------------------------
@@ -854,6 +918,26 @@ impl Builder {
          s.lengths(&s.at.corner_radii, gpui_px(radius_px));
          s.lengths(&s.at.padding, gpui_px(pad_px));
          s.hsla(s.at.border_color, border);
+      });
+      d
+   }
+
+   /// A dropdown menu that overlays below its trigger: absolutely positioned,
+   /// opaque, rounded, capped in height and scrollable, out of the flow so it
+   /// does not grow the card.
+   fn popup_menu(&self, top: f32, left: f32, width: f32, max_height: f32) -> RawDiv {
+      const SCROLL: u8 = 3;
+      let mut d = self.v_stack(4.0);
+      self.style_div(&mut d, |s| {
+         s.position_absolute(top, left, width);
+         s.solid_background([0.58, 0.06, 0.18, 1.0]);
+         s.lengths(&s.at.border_widths, gpui_px(1.0));
+         s.lengths(&s.at.corner_radii, gpui_px(6.0));
+         s.lengths(&s.at.padding, gpui_px(6.0));
+         s.hsla(s.at.border_color, [0.62, 0.05, 0.55, 0.30]);
+         s.length(s.at.size[1], gpui_px(max_height));
+         s.set(s.at.overflow_x, SCROLL);
+         s.set(s.at.overflow_x + 4, SCROLL);
       });
       d
    }
@@ -2464,6 +2548,10 @@ fn setting_section(plugin: &str, setting: &phoenix_runtime::Setting) -> ModalSec
    }
 }
 
+#[expect(
+   clippy::too_many_lines,
+   reason = "one GPUI element tree, built top to bottom from the page state"
+)]
 fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    // Card 1: Discord & Developer controls
    let mut dev_card = b.card(12.0, 16.0, 8.0, 0.20);
@@ -2553,6 +2641,69 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    }
    root = b.push_div(root, start_card);
 
+   // Card: Appearance (font changer): a system-font dropdown.
+   let mut font_menu: Option<RawDiv> = None;
+   if crate::gpui_font::is_supported() {
+      let show_fonts = UI_STATE
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .show_fonts;
+      let mut font_card = b.card(10.0, 16.0, 8.0, 0.20);
+      font_card = b.push_div(
+         font_card,
+         b.text_block("Appearance", "Choose the UI font from installed fonts."),
+      );
+      font_card = b.push_div(font_card, b.divider());
+      let trigger = if show_fonts { "Close ▴" } else { "System font ▾" };
+      let mut group = b.v_stack(0.0);
+      group = b.push_div(
+         group,
+         b.action_row(
+            "gumicord-font-system",
+            "System font",
+            "Pick an installed font. Applies immediately.",
+            trigger,
+            if show_fonts {
+               BtnVariant::Primary
+            } else {
+               BtnVariant::Secondary
+            },
+            BtnSize::Small,
+            Action::ToggleSystemFonts,
+         ),
+      );
+      font_card = b.push_div(font_card, group);
+      if show_fonts {
+         let families = crate::gpui_font::families();
+         let mut menu = b.popup_menu(540.0, 8.0, 300.0, 220.0);
+         for family in &families {
+            menu = b.push_button(
+               menu,
+               &format!("gumicord-font-opt-{family}"),
+               family,
+               BtnVariant::Secondary,
+               BtnSize::Small,
+               Action::UseSystemFont(family.clone()),
+            );
+         }
+         font_menu = Some(menu);
+      }
+      font_card = b.push_div(font_card, b.divider());
+      font_card = b.push_div(
+         font_card,
+         b.action_row(
+            "gumicord-font-reset",
+            "Reset font",
+            "Restore Discord's default fonts.",
+            "Reset",
+            BtnVariant::Secondary,
+            BtnSize::Medium,
+            Action::ResetFontFile,
+         ),
+      );
+      root = b.push_div(root, font_card);
+   }
+
    // Card 3: Updates
    let (upd_desc, upd_btn, upd_var, upd_act) = updates_card_state();
 
@@ -2569,7 +2720,13 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
          upd_act,
       ),
    );
-   b.push_div(root, upd_card)
+   let root = b.push_div(root, upd_card);
+   // The open font menu is drawn last so it sits above every card.
+   if let Some(menu) = font_menu {
+      b.push_div(root, menu)
+   } else {
+      root
+   }
 }
 
 fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
