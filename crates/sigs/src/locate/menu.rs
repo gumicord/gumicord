@@ -49,12 +49,19 @@ const HEAD: usize = 40;
 /// `b memcpy`. Every copy must agree.
 pub fn submenu(ix: &Index<'_>) -> Found<SubmenuLayout> {
    let sp = ix.isa.sp();
+   let len = ix.isa.arg(2).ok_or("ISA has no arg2 register")?;
    let mut found = ix
       .heads(HEAD, |head| shape(head, sp, |_| Some(0)).is_some())
       .iter()
       .filter_map(|func| {
          shape(&func.head(HEAD), sp, |target| {
-            ix.outlined(target, 4)?.iter().find_map(|step| imm(step.op))
+            // The length goes to memcpy's third argument.
+            ix.outlined(target, 4)?.iter().find_map(|step| {
+               match step.op {
+                  Op::Imm { reg, value } if reg == len => Some(value),
+                  _ => None,
+               }
+            })
          })
       })
       .collect::<Vec<_>>();
