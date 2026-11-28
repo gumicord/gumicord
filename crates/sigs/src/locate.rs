@@ -910,6 +910,182 @@ fn borrows_and_matches(head: &[Step], this: Reg, slot: Reg) -> Option<isize> {
    })
 }
 
+/// [`crate::desktop::wayland_frame`] for Linux arm64, read through the typed
+/// index.
+///
+/// Both functions take the 5-word `WaylandWindow` (`state`, `callbacks`,
+/// `status`, `ping`, `requested`). `frame` opens `ldr s, [x0, #0x10]; mov m,
+/// #1; strb m, [s, #0x10]` and loads the state and callbacks from the first
+/// two words, then reads `force_render` with its first byte load off the
+/// state. `request_frame` moves `status` from idle 7 to requested 5 and tail
+/// calls `Ping::ping(&self.ping)`.
+#[cfg(any(
+   target_arch = "x86_64",
+   target_os = "macos",
+   all(target_os = "linux", target_arch = "aarch64")
+))]
+pub fn wayland_frame(ix: &Index<'_>) -> Found<crate::desktop::WaylandFrame> {
+   const HEAD: usize = 16;
+   const STATUS: isize = 0x10;
+   const REQUEST_MOST: usize = 0x80;
+   let this = ix.isa.arg(0).ok_or("no first argument register")?;
+   let loads = |head: &[Step], offset: isize| {
+      head.iter().find_map(|step| {
+         match step.op {
+            Op::Load {
+               reg,
+               base,
+               offset: at,
+               size: 8,
+            } if base == this && at == offset => Some(reg),
+            _ => None,
+         }
+      })
+   };
+   let marks_in_flight = |head: &[Step]| {
+      loads(head, STATUS).is_some_and(|status| {
+         head.iter().any(|step| {
+            matches!(step.op, Op::Store { value: crate::index::Value::Reg(value), base, offset: STATUS, size: 1 }
+               if base == status
+                  && head.iter().any(|set| matches!(set.op, Op::Imm { reg, value: 1 } if reg == value)))
+         })
+      })
+   };
+   let frame = ix
+      .heads(HEAD, |head| {
+         marks_in_flight(head) && loads(head, 0).is_some() && loads(head, 8).is_some()
+      })
+      .one("Wayland frame")?;
+   let head = frame.head(HEAD * 2);
+   let state = loads(&head, 0).ok_or("Wayland frame loads no state")?;
+   let force_render =
+      force_render(ix, &head, this, state).ok_or("Wayland frame force_render did not decode")?;
+   let requests = ix
+      .heads(4, |head| {
+         loads(head, STATUS).is_some_and(|status| {
+            head.iter().any(|step| {
+               matches!(step.op, Op::Load { base, offset: STATUS, size: 1, .. } if base == status)
+            }) && head.iter().any(|step| matches!(step.op, Op::Cmp { value: 7, .. }))
+         })
+      })
+      .filter(|func| func.size() <= REQUEST_MOST)
+      .iter()
+      .filter_map(|func| {
+         let steps = func.steps();
+         let requested = steps
+            .iter()
+            .any(|step| matches!(step.op, Op::Imm { value: 5, .. }));
+         let (last, body) = steps.split_last()?;
+         let Op::Jump(ping) = last.op else {
+            return None;
+         };
+         (requested && passes_ping(ix, body, this) && ix.image.is_code(ping)).then_some(ping)
+      })
+      .collect::<Vec<_>>();
+   let ping = crate::one("Wayland request_frame", &requests)?;
+   Ok(crate::desktop::WaylandFrame {
+      frame: frame.start,
+      force_render,
+      ping,
+   })
+}
+
+/// `force_render`'s offset in the window state: `frame`'s first byte load off
+/// it. The state's fields sit past 4 KiB, reached through `add r, state, #n`,
+/// so each register's offset from the state is followed in instruction order.
+#[cfg(any(
+   target_arch = "x86_64",
+   target_os = "macos",
+   all(target_os = "linux", target_arch = "aarch64")
+))]
+fn force_render(ix: &Index<'_>, head: &[Step], this: Reg, state: Reg) -> Option<usize> {
+   let caller_saved = ix.isa.caller_saved();
+   let mut from_state = [None::<isize>; 32];
+   for step in head {
+      match step.op {
+         Op::Load {
+            reg,
+            base,
+            offset: 0,
+            size: 8,
+         } if reg == state && base == this => from_state[usize::from(reg)] = Some(0),
+         Op::Load {
+            base,
+            offset,
+            size: 1,
+            ..
+         } if from_state[usize::from(base)].is_some() => {
+            return from_state[usize::from(base)]
+               .and_then(|from| from.checked_add(offset))
+               .and_then(|at| usize::try_from(at).ok());
+         },
+         Op::Offset { reg, base, offset } => {
+            from_state[usize::from(reg)] =
+               from_state[usize::from(base)].and_then(|from| from.checked_add(offset));
+         },
+         Op::Move { dst, src } => from_state[usize::from(dst)] = from_state[usize::from(src)],
+         op => {
+            let clobbered = if matches!(op, Op::Call(_)) {
+               caller_saved | step.writes
+            } else {
+               step.writes
+            };
+            for (reg, held) in from_state.iter_mut().enumerate() {
+               if clobbered & (1 << reg) != 0 {
+                  *held = None;
+               }
+            }
+         },
+      }
+   }
+   None
+}
+
+/// Whether `body` leaves `&self.ping` (`self + 0x18`) in the first argument:
+/// the last write to it is that offset off a copy of the receiver, calls
+/// clobbering the caller-saved registers.
+#[cfg(any(
+   target_arch = "x86_64",
+   target_os = "macos",
+   all(target_os = "linux", target_arch = "aarch64")
+))]
+fn passes_ping(ix: &Index<'_>, body: &[Step], this: Reg) -> bool {
+   const PING: isize = 0x18;
+   let caller_saved = ix.isa.caller_saved();
+   let mut receiver = 1u32 << this;
+   let mut passes = false;
+   for step in body {
+      match step.op {
+         Op::Offset {
+            reg,
+            base,
+            offset: PING,
+         } if reg == this && receiver & (1 << base) != 0 => {
+            receiver &= !(1 << reg);
+            passes = true;
+         },
+         Op::Move { dst, src } => {
+            if receiver & (1 << src) != 0 {
+               receiver |= 1 << dst;
+            } else {
+               receiver &= !(1 << dst);
+            }
+            passes &= dst != this;
+         },
+         op => {
+            let clobbered = if matches!(op, Op::Call(_)) {
+               caller_saved | step.writes
+            } else {
+               step.writes
+            };
+            receiver &= !clobbered;
+            passes &= clobbered & (1 << this) == 0;
+         },
+      }
+   }
+   passes
+}
+
 /// `libdiscord_media::fetch`, the function that enters its tracing span.
 pub fn media_fetch<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    ix.tracing("libdiscord_media::fetch")

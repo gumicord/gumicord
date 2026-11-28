@@ -735,6 +735,10 @@ fn check(
                phoenix_sigs::macos::va_scaler_lookup(image).map(|skip| at(skip.at)),
             );
             report(
+               "wayland frame",
+               phoenix_sigs::locate::wayland_frame(ix).map(|found| format!("{found:x?}")),
+            );
+            report(
                "primary display",
                phoenix_sigs::locate::linux_primary_display(ix).map(|found| format!("{found:x?}")),
             );

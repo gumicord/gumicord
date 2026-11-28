@@ -437,14 +437,20 @@ mod linux {
       fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          skip_va_scaler(image);
          install_primary_display(image, ix);
-         let found =
-            match crate::located::get("desktop::wayland_frame", || desktop::wayland_frame(image)) {
-               Ok(found) => found,
-               Err(err) => {
-                  log::warn!("desktop redraw: {err}, plugin UI waits for the next frame");
-                  return;
-               },
-            };
+         let found = if crate::X86_CODE {
+            crate::located::get("desktop::wayland_frame", || desktop::wayland_frame(image))
+         } else {
+            crate::located::get("locate::wayland_frame", || {
+               phoenix_sigs::locate::wayland_frame(ix)
+            })
+         };
+         let found = match found {
+            Ok(found) => found,
+            Err(err) => {
+               log::warn!("desktop redraw: {err}, plugin UI waits for the next frame");
+               return;
+            },
+         };
          // SAFETY: from `prepare`, before Discord's threads run; the detour
          // has `frame`'s signature.
          let trampoline =
