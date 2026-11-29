@@ -172,7 +172,7 @@ fn press(pressed: Press) {
       Press::OpenSite => {
          let site = phoenix_runtime::update::SITE;
          if site.is_empty() {
-            let _ = crate::picker::toast("GumiCord has no site yet");
+            let _ = crate::picker::toast("Gumicord has no site yet");
          } else if let Err(err) = crate::picker::open(site) {
             log::error!("opening {site}: {err}");
          }

@@ -1,4 +1,4 @@
-//! `launcher.conf` in GumiCord's home: `key=value` lines that the launchers
+//! `launcher.conf` in Gumicord's home: `key=value` lines that the launchers
 //! read too (`crates/inject`, `scripts/gumicord-{linux,macos}.sh`), so it stays
 //! plain enough for `/bin/sh` and needs no parser crate there.
 
@@ -14,7 +14,7 @@ use std::{
 pub struct LauncherConfig {
    /// The first-launch modal was answered or dismissed.
    pub onboarded:   bool,
-   /// The OS starts GumiCord's launcher at login.
+   /// The OS starts Gumicord's launcher at login.
    pub auto_start:  bool,
    /// The launcher downloads a newer loader before each start.
    pub auto_update: bool,
@@ -103,7 +103,7 @@ pub fn save(config: LauncherConfig) -> Result<(), String> {
 pub fn save_or_report(config: LauncherConfig) {
    if let Err(err) = save(config) {
       log::warn!("launcher.conf: {err}");
-      phoenix_ui_desktop::toast(&format!("Could not save GumiCord's startup settings: {err}"));
+      phoenix_ui_desktop::toast(&format!("Could not save Gumicord's startup settings: {err}"));
    }
 }
 

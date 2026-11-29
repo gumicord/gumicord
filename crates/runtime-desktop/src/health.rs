@@ -1,5 +1,5 @@
 //! What each patch [`crate::prepare`] installed came to. A critical patch
-//! failing means GumiCord can't work on this Discord build (most likely Discord
+//! failing means Gumicord can't work on this Discord build (most likely Discord
 //! updated first), which [`crate::recovery`] offers to fix. A feature patch
 //! failing only turns that feature off.
 

@@ -205,8 +205,8 @@ pub fn sync(local: &Path, launcher: &Path, remove: bool) -> misstep::Result<()> 
    let programs = known_folder(&FOLDER_PROGRAMS)?;
    let desktop = known_folder(&FOLDER_DESKTOP)?;
    let links = [
-      (programs.join("gumicord.lnk"), "", "Discord with GumiCord"),
-      (desktop.join("gumicord.lnk"), "", "Discord with GumiCord"),
+      (programs.join("gumicord.lnk"), "", "Discord with Gumicord"),
+      (desktop.join("gumicord.lnk"), "", "Discord with Gumicord"),
       (
          programs.join("gumicord (access gate only).lnk"),
          "--no-runtime",

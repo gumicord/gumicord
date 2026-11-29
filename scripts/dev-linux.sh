@@ -35,7 +35,7 @@ find_discord() {
 
 api() {
    tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
-   curl -fsS -H "X-GumiCord-Token: $tok" "http://127.0.0.1:4242$1"
+   curl -fsS -H "X-Gumicord-Token: $tok" "http://127.0.0.1:4242$1"
 }
 
 launch() {

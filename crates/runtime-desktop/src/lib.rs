@@ -1,5 +1,5 @@
 //! phoenix on Desktop Phoenix: the access gate, the HTTP transport hooks, the
-//! GumiCord pages in User Settings, message accessories, member list
+//! Gumicord pages in User Settings, message accessories, member list
 //! decorations and the tray.
 
 #![cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -352,7 +352,7 @@ pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
          phoenix_runtime::start_hooked(&Desktop, image, registry, home, bundled)
       })()
    };
-   // The runtime state (and GumiCord's home) exists now, so apply the saved
+   // The runtime state (and Gumicord's home) exists now, so apply the saved
    // font choice before the first text layout.
    if started.is_ok() {
       gpui::apply_font_choice();
@@ -609,10 +609,10 @@ impl Platform for Desktop {
          on_check_updates: Some(Arc::new(phoenix_runtime::update::check_now)),
       });
       let ready_body = format!(
-         "Open User Settings -> GumiCord, or press {} for DevTools",
+         "Open User Settings -> Gumicord, or press {} for DevTools",
          phoenix_ui_desktop::DEVTOOLS_SHORTCUT
       );
-      phoenix_ui_desktop::notify("GumiCord ready", Some(&ready_body));
+      phoenix_ui_desktop::notify("Gumicord ready", Some(&ready_body));
       std::thread::spawn(discord_version::check);
       let config = config::load();
       if config.auto_update {
@@ -641,17 +641,17 @@ impl Platform for Desktop {
          Notice::UpdateAvailable(update) => {
             let mut parts = Vec::new();
             if let Some(version) = &update.loader {
-               parts.push(format!("GumiCord {version} (restart to update)"));
+               parts.push(format!("Gumicord {version} (restart to update)"));
             }
             if !update.plugins.is_empty() {
                parts.push(format!("plugins: {}", update.plugins.join(", ")));
             }
             let body = if parts.is_empty() {
-               "Open Settings -> GumiCord".to_owned()
+               "Open Settings -> Gumicord".to_owned()
             } else {
                parts.join(" · ")
             };
-            phoenix_ui_desktop::notify("GumiCord update available", Some(&body));
+            phoenix_ui_desktop::notify("Gumicord update available", Some(&body));
          },
          Notice::PluginsUpdated(names) if !names.is_empty() => {
             let body = format!("Reloaded: {}", names.join(", "));
@@ -982,7 +982,7 @@ fn dialog(body: &[u8], sheet: bool) -> remote::Reply {
          },
       );
    }
-   let title = request.title.unwrap_or_else(|| "GumiCord".to_owned());
+   let title = request.title.unwrap_or_else(|| "Gumicord".to_owned());
    let index = modal::ask(title, content, options, Duration::from_secs(120));
    remote::ok_json(&DialogAnswer { index })
 }
@@ -1018,15 +1018,15 @@ fn update_macos_loader(
 ) -> Result<String, String> {
    use phoenix_runtime::update;
 
-   slot.step(format!("Downloading GumiCord {version}..."));
+   slot.step(format!("Downloading Gumicord {version}..."));
    recovery::install_loader(version, update)?;
    let failed_plugins = update::stage_plugins(version, update);
    Ok(if failed_plugins.is_empty() {
-      format!("Updated to GumiCord {version}. Restart GumiCord to apply.")
+      format!("Updated to Gumicord {version}. Restart Gumicord to apply.")
    } else {
       format!(
-         "Updated loader to GumiCord {version}, but failed to stage {} plugin(s) ({}). Restart \
-          GumiCord to apply.",
+         "Updated loader to Gumicord {version}, but failed to stage {} plugin(s) ({}). Restart \
+          Gumicord to apply.",
          failed_plugins.len(),
          failed_plugins.join("; ")
       )

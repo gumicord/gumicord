@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs GumiCord for Desktop Phoenix on Linux: a launcher that preloads the
+# Installs Gumicord for Desktop Phoenix on Linux: a launcher that preloads the
 # loader into Discord, and a desktop entry for it. Discord's own files stay
-# untouched, so its updates never undo GumiCord.
+# untouched, so its updates never undo Gumicord.
 #
 #   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-linux.sh | sh
 #   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-linux.sh | sh -s -- /path/to/Discord.AppImage
@@ -21,9 +21,9 @@ entry=$data/applications/gumicord.desktop
 gate_entry=$data/applications/gumicord-gate-only.desktop
 
 if [ "${1:-}" = --uninstall ]; then
-   # The login entry GumiCord's settings add (`crates/ui-desktop/src/linux.rs`).
+   # The login entry Gumicord's settings add (`crates/ui-desktop/src/linux.rs`).
    rm -rf "$home" "$entry" "$gate_entry" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/gumicord.desktop"
-   echo "GumiCord is uninstalled. Discord itself was not changed."
+   echo "Gumicord is uninstalled. Discord itself was not changed."
    exit 0
 fi
 
@@ -56,7 +56,7 @@ esac
 # need escaping for the rest.
 case $home in
    *[[:space:]:\"\$\`\\\']*)
-      echo "GumiCord can't be installed under $home: set XDG_DATA_HOME to a path without spaces, colons or quotes." >&2
+      echo "Gumicord can't be installed under $home: set XDG_DATA_HOME to a path without spaces, colons or quotes." >&2
       exit 1
       ;;
 esac
@@ -99,7 +99,7 @@ case ${machine:-$(uname -m)} in
    3e00 | x86_64 | amd64) loader=libphoenix-linux-x86_64.so ;;
    b700 | aarch64 | arm64) loader=libphoenix-linux-aarch64.so ;;
    *)
-      echo "GumiCord has Linux loaders for x86-64 and arm64 only, and $discord is neither." >&2
+      echo "Gumicord has Linux loaders for x86-64 and arm64 only, and $discord is neither." >&2
       exit 1
       ;;
 esac
@@ -121,7 +121,7 @@ loader=$(q "$loader")
 fetch() { curl -fsSL --proto $proto --proto-redir =https "\$@" 2>/dev/null; }
 # CRC-32 as version.json lists it: gzip's trailer holds it, little-endian.
 crc32() { gzip -c <"\$1" | tail -c8 | od -An -N4 -tu4 | tr -d ' \\n'; }
-# GumiCord's settings write this into the runtime's home; a loader that is
+# Gumicord's settings write this into the runtime's home; a loader that is
 # already here is kept when they turn updates off. --update always checks.
 conf="\${LIBDISCORD_DATA_DIR:-\${XDG_DATA_HOME:-\$HOME/.local/share}/discord-phoenix}/gumicord/launcher.conf"
 manifest= version=
@@ -161,7 +161,7 @@ while [ "\${1:-}" = --no-runtime ] || [ "\${1:-}" = --gate-only ]; do
    shift
 done
 # A second Discord hands off to the running one and exits, so one running
-# without GumiCord is restarted with it.
+# without Gumicord is restarted with it.
 pids= gumicord=
 for p in /proc/[0-9]*; do
    if [ "\$(readlink "\$p/exe" 2>/dev/null)" = "\$discord" ] ||
@@ -199,8 +199,8 @@ exec_args=
 cat >"$entry" <<EOF
 [Desktop Entry]
 Type=Application
-Name=GumiCord
-Comment=Discord with GumiCord
+Name=Gumicord
+Comment=Discord with Gumicord
 Exec="$home/gumicord"$exec_args %U
 Icon=discord
 Terminal=false
@@ -211,7 +211,7 @@ EOF
 cat >"$gate_entry" <<EOF
 [Desktop Entry]
 Type=Application
-Name=GumiCord (access gate only)
+Name=Gumicord (access gate only)
 Comment=Discord past the access gate, without plugins
 Exec="$home/gumicord" --no-runtime %U
 Icon=discord
@@ -221,18 +221,18 @@ EOF
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" || true
 
 if [ -n "$launcher_only" ] && [ -f "$home/libphoenix.so" ]; then
-   echo "GumiCord's launcher is refreshed."
+   echo "Gumicord's launcher is refreshed."
    exit 0
 fi
 
 # First download now, so a missing network shows up here rather than as a
-# Discord without GumiCord.
-echo "Downloading GumiCord..."
+# Discord without Gumicord.
+echo "Downloading Gumicord..."
 rm -f "$home/version"
 "$home/gumicord" --update
 if [ -f "$home/libphoenix.so" ]; then
-   echo "GumiCord is installed. Open \"GumiCord\" from your app menu to start Discord with it."
+   echo "Gumicord is installed. Open \"Gumicord\" from your app menu to start Discord with it."
 else
-   echo "Installed, but downloading GumiCord failed. It will retry each time you open it." >&2
+   echo "Installed, but downloading Gumicord failed. It will retry each time you open it." >&2
 fi
 echo "It runs Discord from $discord: if you move or replace that file, run this again."

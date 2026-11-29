@@ -9,7 +9,7 @@ Requirement prefix: THEME
 
 Phoenix has no theme format and no DOM. Users still want the familiar
 BetterDiscord/Vencord workflow of dropping a `.theme.css` file into a folder and
-switching it on. GumiCord provides that workflow by reading a small, safe subset
+switching it on. Gumicord provides that workflow by reading a small, safe subset
 of CSS custom properties and recoloring GPUI's scene at draw time.
 
 ## Goals

@@ -7,7 +7,7 @@ Requirement prefix: SEC
 
 ## Problem
 
-GumiCord runs inside an authenticated Discord client, loads third-party
+Gumicord runs inside an authenticated Discord client, loads third-party
 JavaScript, downloads updates, and can change what the client sends. A mistake
 can leak a session token, let a plugin act as the user, or ship a malicious
 update. The security model has to be explicit and testable, not a set of
@@ -22,7 +22,7 @@ habits.
 - `SEC-3` Network destinations are checked by host, not by string prefix.
 - `SEC-4` Updates are fetched over HTTPS and verified before use. With no site
   configured, updates fail closed.
-- `SEC-5` Builds are signed with GumiCord's key, and Android updates install
+- `SEC-5` Builds are signed with Gumicord's key, and Android updates install
   over each other without losing login.
 - `SEC-6` The debug shell is off unless a developer turns it on, and it never
   listens beyond loopback.
@@ -100,7 +100,7 @@ Rules:
 - A spec or issue uses a description, not a screenshot, when a description is
   enough.
 - Redact names, avatars, channel names, message content, and server names.
-- Do not collect analytics or telemetry. GumiCord has no server to send them
+- Do not collect analytics or telemetry. Gumicord has no server to send them
   to.
 - Plugin storage stays in `home/storage`. It is not uploaded.
 - `phoenix.stores` is read-only and limited to 10000 rows per query. It never
@@ -173,7 +173,7 @@ Rules:
 
 ## Open questions
 
-- Should GumiCord publish a security policy and a private reporting address?
+- Should Gumicord publish a security policy and a private reporting address?
 - Should plugin storage be encrypted at rest, or is OS file permissions enough?
 - How should a future site pin the signing key across loader updates?
 - Should the debug shell require a per-session token even on loopback?

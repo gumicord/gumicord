@@ -1,6 +1,6 @@
 //! Keyboard shortcuts in Discord's main window for Desktop Phoenix.
 //!
-//! Pressing `Ctrl+Shift+C` while Discord Phoenix is focused opens the GumiCord
+//! Pressing `Ctrl+Shift+C` while Discord Phoenix is focused opens the Gumicord
 //! `DevTools` / Runtime Console without a global hotkey that would steal it
 //! from browsers or editors, and plugin shortcuts (`phoenix.ui.addShortcut`)
 //! come the same way.
@@ -130,7 +130,7 @@ unsafe extern "system" fn enum_discord_windows(hwnd: *mut c_void, lparam: isize)
       if len > 0 {
          #[expect(clippy::cast_sign_loss, reason = "GetClassNameW length checked > 0")]
          let name = String::from_utf16_lossy(&cls[..len as usize]);
-         if name == "GumiCordTrayWindow" {
+         if name == "GumicordTrayWindow" {
             return 1;
          }
       }

@@ -496,7 +496,7 @@ impl Engine {
          .and_then(|source| {
             if let Some(min) = Header::from(source).min_gumicord.filter(|min| outdated(min)) {
                return Err(Error::Js(format!(
-                  "needs GumiCord {min}, update GumiCord first"
+                  "needs Gumicord {min}, update Gumicord first"
                )));
             }
             source

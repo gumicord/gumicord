@@ -30,9 +30,9 @@ Status: Verified
 Scope:
 
 - Fork Sunbird under EUPL-1.2, keep notices, state modifications.
-- Rename the product, crates, settings, and launcher to GumiCord.
+- Rename the product, crates, settings, and launcher to Gumicord.
 - Default branch `master`; delete `main`.
-- Disable update fetching until GumiCord has its own site.
+- Disable update fetching until Gumicord has its own site.
 - Keep the loader and launcher buildable on Windows.
 
 Exit criteria:
@@ -48,7 +48,7 @@ Status: In progress
 
 Scope:
 
-- Open Settings -> GumiCord in the installed Phoenix 0.1.0.2208.
+- Open Settings -> Gumicord in the installed Phoenix 0.1.0.2208.
 - Toggle a bundled plugin, change a setting, restart, confirm persistence.
 - Apply the `desktop-themes` preset, confirm colors change, clear it, confirm
   the stock colors return.
@@ -146,7 +146,7 @@ Blockers:
 - Mobile fonts are native views, not GPUI. The approach is separate from
   desktop.
 
-## M5: GumiCord site and updates
+## M5: Gumicord site and updates
 
 Status: Blocked on the site
 
@@ -198,7 +198,7 @@ Scope:
 - Curated catalog: bundled plugins and themes listed with descriptions and
   warnings, installed from Settings.
 - Japanese-first docs and support: README, a docs page, and the Discord.
-- Polished onboarding and a release cadence GumiCord controls.
+- Polished onboarding and a release cadence Gumicord controls.
 
 Exit criteria:
 
@@ -206,7 +206,7 @@ Exit criteria:
 - The catalog lists every bundled plugin and theme with metadata.
 - Docs and support exist in Japanese and English.
 - `PROD-9` is demonstrated by a measurable cadence (for example, a release
-  within a week of a Phoenix build that GumiCord supports).
+  within a week of a Phoenix build that Gumicord supports).
 
 ## M8: Signature feature: font file installer (PROD-10)
 
@@ -214,7 +214,7 @@ Status: In progress
 
 Scope:
 
-- A GumiCord-only extension to the font changer: install any `.ttf`, `.otf`, or
+- A Gumicord-only extension to the font changer: install any `.ttf`, `.otf`, or
   `.ttc` file, not only installed families.
 - File validation, a size cap, a content-addressed copy under `home/fonts`, and
   a `fonts.conf` setting.
@@ -227,14 +227,14 @@ Exit criteria:
 - A user installs a font file and it applies after a restart.
 - The installed-family substitution from upstream still works.
 - `AC-FONT-*` extended with file-install criteria pass on Windows.
-- The feature is documented as a GumiCord divergence from upstream.
+- The feature is documented as a Gumicord divergence from upstream.
 
 This is the lead differentiator. The earlier `font_id`/`add_fonts` design in
 git history is the starting point; see `design/font-changer-windows.md` for why
 the runtime substitution exists and how the file installer would sit beside it.
 
 Platform leadership (macOS or Linux end to end) was considered and dropped. It
-needs hardware GumiCord does not have, and `PROD-9` and `PROD-10` are enough to
+needs hardware Gumicord does not have, and `PROD-9` and `PROD-10` are enough to
 differentiate. It can return as a milestone later without being a goal.
 
 ## Sequencing rules
@@ -255,7 +255,7 @@ differentiate. It can return as a milestone later without being a goal.
   engine or a richer plugin API?
 - Is a site milestone required for a public alpha, or can users install from
   source and the launcher?
-- What is the support policy for Phoenix builds that GumiCord has not caught up
+- What is the support policy for Phoenix builds that Gumicord has not caught up
   with?
 - At what point does tracking upstream cost more than it returns, and does the
   fork contribute back instead (see `0001` Differentiation)?

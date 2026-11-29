@@ -1,6 +1,6 @@
 //! When a critical patch failed, Discord most likely updated past this
-//! GumiCord. This asks, through native dialogs that need none of the patches,
-//! whether to fetch a newer GumiCord, installs its loader over the running one
+//! Gumicord. This asks, through native dialogs that need none of the patches,
+//! whether to fetch a newer Gumicord, installs its loader over the running one
 //! and restarts Discord through the launcher.
 //!
 //! It also brings the installed launcher up to the site's, for installs from
@@ -32,7 +32,7 @@ use phoenix_ui_desktop::{
    confirm,
 };
 
-const TITLE: &str = "GumiCord - Patch Error";
+const TITLE: &str = "Gumicord - Patch Error";
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -60,8 +60,8 @@ fn run() {
       .collect::<Vec<_>>()
       .join("\n");
    let asked = format!(
-      "GumiCord {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
-       updated before GumiCord did. Check for a GumiCord update and install it now?"
+      "Gumicord {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
+       updated before Gumicord did. Check for a Gumicord update and install it now?"
    );
    if !confirm(TITLE, &asked) {
       log::info!("recovery: update declined");
@@ -73,7 +73,7 @@ fn run() {
          alert(
             TITLE,
             &format!(
-               "The update check failed: {err}\n\nTry again later from the GumiCord tray menu."
+               "The update check failed: {err}\n\nTry again later from the Gumicord tray menu."
             ),
          );
          return;
@@ -84,8 +84,8 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "GumiCord {VERSION} is already the latest release. Discord likely updated before a \
-             GumiCord build for it shipped.\n\nUntil one does, start GumiCord in access-gate-only \
+            "Gumicord {VERSION} is already the latest release. Discord likely updated before a \
+             Gumicord build for it shipped.\n\nUntil one does, start Gumicord in access-gate-only \
              mode (--gate-only) to use Discord without plugins, or wait for an update."
          ),
       );
@@ -95,7 +95,7 @@ fn run() {
       log::error!("recovery: {err}");
       alert(
          TITLE,
-         &format!("Installing GumiCord {version} failed: {err}"),
+         &format!("Installing Gumicord {version} failed: {err}"),
       );
       return;
    }
@@ -109,13 +109,13 @@ fn run() {
    // An old Windows launcher ignores `--wait-pid` and would find this
    // Discord still running.
    refresh_launcher();
-   log::info!("recovery: installed GumiCord {version}, restarting");
+   log::info!("recovery: installed Gumicord {version}, restarting");
    if let Err(err) = restart() {
       alert(
          TITLE,
          &format!(
-            "GumiCord updated to {version}, but Discord could not be restarted ({err}). Quit \
-             Discord and open GumiCord again."
+            "Gumicord updated to {version}, but Discord could not be restarted ({err}). Quit \
+             Discord and open Gumicord again."
          ),
       );
    }
@@ -124,7 +124,7 @@ fn run() {
 /// Spawns the launcher to start Discord again once this process exits, then
 /// exits. Returns only when it could not.
 fn restart() -> Result<(), String> {
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the GumiCord launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the Gumicord launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
    std::process::exit(0);
@@ -196,7 +196,7 @@ pub fn update_launcher(crcs: &BTreeMap<String, u32>) -> Result<bool, String> {
    if !home.join(STAMP).is_file() {
       return Ok(false);
    }
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the GumiCord launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the Gumicord launcher is not installed")?;
    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
    replace_launcher(home, &launcher, expected)
 }
@@ -236,7 +236,7 @@ fn replace_launcher(home: &Path, launcher: &Path, expected: u32) -> Result<bool,
       return Ok(false);
    }
    let script = if cfg!(target_os = "macos") {
-      // GumiCord.app in /Applications belongs to the admin who installed it.
+      // Gumicord.app in /Applications belongs to the admin who installed it.
       let contents = launcher.join("Contents");
       if !writable(&contents) || !writable(&contents.join("MacOS")) {
          return Ok(false);
@@ -347,7 +347,7 @@ pub fn install_loader(version: &str, update: &Update) -> Result<(), String> {
    let stamp = dir.join(STAMP);
    if !stamp.is_file() {
       return Err(format!(
-         "{} was not installed by the GumiCord launcher, so it is left alone",
+         "{} was not installed by the Gumicord launcher, so it is left alone",
          dest.display()
       ));
    }
@@ -524,8 +524,8 @@ mod tests {
          Some("https://gumi.azswkhn.f5.si")
       );
       let macos = "#!/bin/sh\nhome='/Users/a/Library/Application \
-                   Support/GumiCord'\ndiscord='/Applications/Discord \
-                   Phoenix.app'\ncopy=\"$home/GumiCord.app\"\n      source=$discord\n";
+                   Support/Gumicord'\ndiscord='/Applications/Discord \
+                   Phoenix.app'\ncopy=\"$home/Gumicord.app\"\n      source=$discord\n";
       assert_eq!(
          super::script_value(macos, "discord").as_deref(),
          Some("/Applications/Discord Phoenix.app")

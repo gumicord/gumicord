@@ -35,7 +35,7 @@ const banner = (manifest: Phoenix.Manifest): string => {
     manifest.enabled === false && '// @enabled false',
     manifest.warning && `// @warning ${manifest.warning}`,
     manifest.unlisted && '// @unlisted',
-    manifest.minGumiCord && `// @min-gumicord ${manifest.minGumiCord}`,
+    manifest.minGumicord && `// @min-gumicord ${manifest.minGumicord}`,
     permissions.length > 0 && `// @permissions ${permissions.join(' ')}`,
   ].filter((line): line is string => typeof line === 'string').join('\n');
 };

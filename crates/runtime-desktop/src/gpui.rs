@@ -413,7 +413,7 @@ enum Action {
 
 static ACTIONS: LazyLock<Mutex<Vec<Action>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
-/// GumiCord's font choice (`home/font.conf`), one `family=` line.
+/// Gumicord's font choice (`home/font.conf`), one `family=` line.
 fn font_choice_path() -> Option<std::path::PathBuf> {
    phoenix_runtime::state().map(|state| state.home.join("font.conf"))
 }
@@ -1783,7 +1783,7 @@ pub fn wrap_with_rows(
 }
 
 // ---------------------------------------------------------------------------
-// GumiCord Categorized Native GPUI Settings Page
+// Gumicord Categorized Native GPUI Settings Page
 // ---------------------------------------------------------------------------
 
 const DESKTOP_FULL: &[&str] = &[
@@ -1857,7 +1857,7 @@ impl DesktopCompat {
    }
 }
 
-/// Draws the GumiCord page into `sret`. `window` and `app` are the settings
+/// Draws the Gumicord page into `sret`. `window` and `app` are the settings
 /// section's, which the search box's `TextInput` is built with.
 pub fn render_gumicord_page(
    sret: *mut RawAnyElement,
@@ -1891,7 +1891,7 @@ pub fn render_gumicord_page(
       plugins.len(),
       phoenix_ui_desktop::DEVTOOLS_SHORTCUT,
    );
-   root = b.push_div(root, b.text_block("GumiCord", &summary));
+   root = b.push_div(root, b.text_block("Gumicord", &summary));
 
    let variant_for = |t: Tab| {
       if ui.tab == t {
@@ -2683,15 +2683,15 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    );
    root = b.push_div(root, dev_card);
 
-   // Card 2: how the launcher starts GumiCord (`launcher.conf`)
+   // Card 2: how the launcher starts Gumicord (`launcher.conf`)
    let config = crate::config::load();
    let mut start_card = b.card(12.0, 16.0, 8.0, 0.20);
    start_card = b.push_div(
       start_card,
       b.switch_row(
          "gumicord-auto-start",
-         "Start GumiCord on login",
-         Some("Open Discord with GumiCord when you sign in to your computer."),
+         "Start Gumicord on login",
+         Some("Open Discord with Gumicord when you sign in to your computer."),
          config.auto_start,
          Action::ToggleAutoStart,
       ),
@@ -2701,8 +2701,8 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
       start_card,
       b.switch_row(
          "gumicord-auto-update",
-         "Auto-update GumiCord on launch",
-         Some("Download the newest GumiCord loader each time the launcher starts Discord."),
+         "Auto-update Gumicord on launch",
+         Some("Download the newest Gumicord loader each time the launcher starts Discord."),
          config.auto_update,
          Action::ToggleAutoUpdate,
       ),
@@ -2721,7 +2721,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
             "Patch Health",
             &format!(
                "Some features did not hook on this Discord build and are off: {names}. The rest \
-                of GumiCord works."
+                of Gumicord works."
             ),
          ),
       );
@@ -2808,7 +2808,7 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
       upd_card,
       b.action_row(
          "gumicord-updates",
-         "GumiCord Updates",
+         "Gumicord Updates",
          &upd_desc,
          upd_btn,
          upd_var,
@@ -2834,7 +2834,7 @@ fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
          let desc = match &found.loader {
             Some(version) => {
                format!(
-                  "Plugin updates ready: {} · GumiCord {version} available (restart to update)",
+                  "Plugin updates ready: {} · Gumicord {version} available (restart to update)",
                   found.plugins.join(", ")
                )
             },
@@ -2849,7 +2849,7 @@ fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
       }
       if let Some(version) = found.loader {
          return (
-            format!("GumiCord {version} is available — restart GumiCord to update."),
+            format!("Gumicord {version} is available — restart Gumicord to update."),
             "Check for Updates",
             BtnVariant::Secondary,
             Action::CheckUpdates,
@@ -2857,7 +2857,7 @@ fn updates_card_state() -> (String, &'static str, BtnVariant, Action) {
       }
    }
    (
-      status.unwrap_or_else(|| format!("GumiCord {} is up to date.", update::VERSION)),
+      status.unwrap_or_else(|| format!("Gumicord {} is up to date.", update::VERSION)),
       "Check for Updates",
       BtnVariant::Secondary,
       Action::CheckUpdates,

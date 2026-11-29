@@ -40,7 +40,7 @@ except (ValueError, ImportError):
     gi.require_version("AppIndicator3", "0.1")
     from gi.repository import AppIndicator3 as AI
 tray = AI.Indicator.new("gumicord", sys.argv[1], AI.IndicatorCategory.APPLICATION_STATUS)
-tray.set_title("GumiCord")
+tray.set_title("Gumicord")
 menu = Gtk.Menu()
 for at, label in enumerate(sys.argv[2:]):
     item = Gtk.MenuItem(label=label) if label else Gtk.SeparatorMenuItem()
@@ -158,7 +158,7 @@ impl DesktopHost for Host {
       .or_else(|| dialog("kdialog", &["--title", title, "--sorry", body]));
       if shown.is_none() {
          let _ = dialog("notify-send", &[
-            "--app-name=GumiCord",
+            "--app-name=Gumicord",
             "--urgency=critical",
             "--",
             title,
@@ -196,12 +196,12 @@ impl DesktopHost for Host {
          };
       }
       let launcher = Self::launcher()
-         .ok_or_else(|| platform("the GumiCord launcher is not installed".to_owned()))?;
+         .ok_or_else(|| platform("the Gumicord launcher is not installed".to_owned()))?;
       // `gumicord-linux.sh` refuses homes with spaces or quotes, so the path
       // needs no escaping inside the quotes.
       let text = format!(
-         "[Desktop Entry]\nType=Application\nName=GumiCord\nComment=Discord with \
-          GumiCord\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+         "[Desktop Entry]\nType=Application\nName=Gumicord\nComment=Discord with \
+          Gumicord\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
          launcher.display()
       );
       if let Some(dir) = entry.parent() {
@@ -236,7 +236,7 @@ impl DesktopHost for Host {
 
    fn pick_js_path() -> Option<PathBuf> {
       pick_path(
-         "Install GumiCord Plugin (.js)",
+         "Install Gumicord Plugin (.js)",
          "JavaScript Plugins | *.js",
          "*.js|JavaScript Plugins",
       )
@@ -244,7 +244,7 @@ impl DesktopHost for Host {
 
    fn pick_font_path() -> Option<PathBuf> {
       pick_path(
-         "Choose a GumiCord Font",
+         "Choose a Gumicord Font",
          "Fonts | *.ttf *.otf *.ttc *.otc",
          "*.ttf;*.otf;*.ttc;*.otc|Fonts",
       )
@@ -252,7 +252,7 @@ impl DesktopHost for Host {
 
    fn notify(title: &str, body: &str) {
       let mut send = Command::new("notify-send");
-      send.args(["--app-name=GumiCord", "--", title, body]);
+      send.args(["--app-name=Gumicord", "--", title, body]);
       if let Err(err) = spawn_reaped(&mut send) {
          log::debug!("notify: {err}");
       }
@@ -262,7 +262,7 @@ impl DesktopHost for Host {
       static STARTED: Once = Once::new();
       STARTED.call_once(|| {
          if let Err(err) = start_indicator() {
-            log::info!("tray: {err}, press Ctrl+Shift+C in Discord for GumiCord DevTools");
+            log::info!("tray: {err}, press Ctrl+Shift+C in Discord for Gumicord DevTools");
          }
       });
    }
@@ -323,7 +323,7 @@ fn start_indicator() -> Result<(), Error> {
          if child.wait().is_ok_and(|status| !status.success()) {
             log::info!(
                "tray: needs python3 with GTK 3 and AppIndicator bindings; press Ctrl+Shift+C in \
-                Discord for GumiCord DevTools"
+                Discord for Gumicord DevTools"
             );
          }
       })

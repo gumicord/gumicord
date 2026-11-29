@@ -15,7 +15,7 @@ use crate::{
    spec::ThemeSpec,
 };
 
-/// JSON representation of a GumiCord theme (`.theme.json`).
+/// JSON representation of a Gumicord theme (`.theme.json`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ThemeManifest {
    #[serde(default)]

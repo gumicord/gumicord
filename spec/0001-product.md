@@ -13,7 +13,7 @@ BetterDiscord or Vencord on the web client lose their plugins, themes, and
 accessibility tweaks when they move to Phoenix. Patching Phoenix by hand does
 not survive its fast alpha cadence.
 
-GumiCord is a client modification and plugin platform for Phoenix. It loads
+Gumicord is a client modification and plugin platform for Phoenix. It loads
 inside the client without root, jailbreak, or Xposed, keeps desktop Discord
 files untouched, and gives users a sandboxed TypeScript plugin runtime with a
 typed API.
@@ -46,36 +46,36 @@ typed API.
   persist, or transmit them.
 - `PROD-8` Remain a compliant EUPL-1.2 derivative of Sunbird, with notices and
   source published.
-- `PROD-9` Differentiate on distribution and community: ship GumiCord's own
+- `PROD-9` Differentiate on distribution and community: ship Gumicord's own
   site, a curated plugin and theme catalog, localized (Japanese-first) docs and
   support, and a faster release cadence than upstream. The moat is brand and
   network effects, not code parity.
 - `PROD-10` Ship at least one signature capability that upstream Sunbird will
-  structurally not merge, so GumiCord is visibly more than a rebrand. Lead
+  structurally not merge, so Gumicord is visibly more than a rebrand. Lead
   feature: a font file installer (any `.ttf`/`.otf`/`.ttc`, not only installed
   families). Candidates: a deeper theme engine and a richer plugin API.
 
 ## Differentiation
 
 Upstream Sunbird is implementing the same feature set (plugins, themes, and now
-the font changer), so code parity is not a moat. GumiCord differentiates on two
+the font changer), so code parity is not a moat. Gumicord differentiates on two
 axes, in priority order:
 
 1. **Distribution and community (`PROD-9`).** Own site, curated catalog,
    Japanese-first docs and support, polished onboarding, and a release cadence
-   GumiCord controls. This is the primary moat because it compounds: users and
+   Gumicord controls. This is the primary moat because it compounds: users and
    plugin authors gather where the experience and support are best.
 2. **Signature features (`PROD-10`).** One or two capabilities upstream will not
    take, so the product stands on its own. The font file installer is the lead
-   because upstream deliberately chose installed-font substitution only; GumiCord
+   because upstream deliberately chose installed-font substitution only; Gumicord
    can offer both.
 
 Platform leadership (owning macOS or Linux end to end) was considered and
-dropped: it needs hardware GumiCord does not have, and the two axes above are
+dropped: it needs hardware Gumicord does not have, and the two axes above are
 enough to differentiate. It can be revisited later without being a goal.
 
 The honest risk: a thin downstream fork that only tracks upstream is a
-maintenance liability with no benefit. If GumiCord cannot sustain a signature
+maintenance liability with no benefit. If Gumicord cannot sustain a signature
 feature, the fallback is to contribute upstream rather than carry a parallel
 fork. This decision is revisited at each roadmap milestone.
 
@@ -90,18 +90,18 @@ fork. This decision is revisited at each roadmap milestone.
 - Bypassing Discord's access gate or paid features for their own sake. The gate
   handling exists only to let a legitimate Phoenix install start.
 - Mobile font changing in the first font-changer milestone. See `0005`.
-- A pure downstream rebrand with no divergence. If GumiCord cannot ship
+- A pure downstream rebrand with no divergence. If Gumicord cannot ship
   `PROD-9` through `PROD-10`, reconsider the fork (see Differentiation).
 
 ## Product principles
 
 - **Local first.** Settings, plugin storage, themes, and fonts live under
-  GumiCord's home. Network access is opt-in per plugin and per host.
+  Gumicord's home. Network access is opt-in per plugin and per host.
 - **Typed boundaries.** Plugins see named events and opaque handles, not raw
   frame numbers or `"MESSAGE_CREATE"` strings.
 - **Fail closed.** Missing hooks, unreadable fonts, malformed themes, and
   failed updates leave the stock client working.
-- **No surprise updates.** Update checks are disabled until GumiCord has its
+- **No surprise updates.** Update checks are disabled until Gumicord has its
   own site. A launcher never downloads Sunbird assets.
 - **Undo is a feature.** Every visual change has a reset. Unloading a plugin
   removes its hooks, settings, UI, and theme.
@@ -110,11 +110,11 @@ fork. This decision is revisited at each roadmap milestone.
 
 ## Platforms
 
-| Platform | Architectures | How GumiCord loads | UI integration | Status |
+| Platform | Architectures | How Gumicord loads | UI integration | Status |
 |---|---|---|---|---|
 | Android 9+ | arm64-v8a, armeabi-v7a | Patched split APK, `libplm.so` through a renamed `DT_NEEDED` | Phoenix UI-op bridge, host modules | Implemented, device verification pending |
 | iOS | arm64 | Patched IPA, `libphoenix.dylib` in the app bundle | UI-op bridge, Foundation HTTP, bundled SQLite | Implemented, build and device verification pending |
-| Windows | x86-64 | `GumiCordSetup.exe` installs a launcher that injects `phoenix.dll` | GPUI builders, native settings, HTTP vtables | Implemented, client verification pending |
+| Windows | x86-64 | `GumicordSetup.exe` installs a launcher that injects `phoenix.dll` | GPUI builders, native settings, HTTP vtables | Implemented, client verification pending |
 | Linux | x86-64 | Installer script, `LD_PRELOAD=libphoenix.so` | GPUI builders, native settings, HTTP vtables | Implemented, no host verification yet |
 | macOS | Apple silicon | Re-signed copy of Phoenix with `DYLD_INSERT_LIBRARIES` | GPUI/AppKit panels, native settings, HTTP vtables | Implemented, no host verification yet |
 
@@ -126,7 +126,7 @@ Android and iOS share `crates/runtime-mobile`. Windows, Linux, and macOS share
 
 | Term | Meaning |
 |---|---|
-| Phoenix | Discord's native Rust client, the host process GumiCord runs inside. |
+| Phoenix | Discord's native Rust client, the host process Gumicord runs inside. |
 | Loader | The native library Discord loads (`phoenix.dll`, `libphoenix.so`, `libphoenix.dylib`, `libplm.so`). Its constructor starts the runtime. |
 | Runtime | The QuickJS engine, plugin registry, and shared `phoenix` API in `crates/runtime`. |
 | Platform adapter | `crates/runtime-desktop` or `crates/runtime-mobile`, which implements the `Platform` trait. |
@@ -136,12 +136,12 @@ Android and iOS share `crates/runtime-mobile`. Windows, Linux, and macOS share
 | Feature | A named hook installation whose failure is recorded by `health`. |
 | Theme | A `.theme.css` file that remaps GPUI scene colors at draw time. |
 | Font changer | A native text-system substitution that renders UI text in a user font. |
-| Home | GumiCord's data directory, for example `%LOCALAPPDATA%\DiscordPhoenix\gumicord` on Windows. |
+| Home | Gumicord's data directory, for example `%LOCALAPPDATA%\DiscordPhoenix\gumicord` on Windows. |
 
 ## Success criteria
 
 - A new user can install on each supported platform, open Discord through
-  GumiCord, and reach Settings -> GumiCord.
+  Gumicord, and reach Settings -> Gumicord.
 - Plugins can be enabled, disabled, configured, installed, updated, and removed
   without restarting the client, and one broken plugin does not stop the rest.
 - A theme applies and clears without a restart, and unloading its plugin
@@ -163,5 +163,5 @@ Android and iOS share `crates/runtime-mobile`. Windows, Linux, and macOS share
   plugin backed by a native API? The current spec chooses built-in, because
   font registration needs native text-system access and must work with plugins
   disabled.
-- When GumiCord gets its own update site, what is the minimum trust chain for
+- When Gumicord gets its own update site, what is the minimum trust chain for
   launcher and loader downloads? See `0007` and `0008`.

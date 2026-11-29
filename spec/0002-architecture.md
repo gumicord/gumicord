@@ -7,7 +7,7 @@ Requirement prefix: ARCH
 
 ## Context
 
-GumiCord is a native library inside the Phoenix process. It does not proxy the
+Gumicord is a native library inside the Phoenix process. It does not proxy the
 client, patch its files on disk (except the mobile APK/IPA before install), or
 run a separate browser. The library installs hooks, starts a QuickJS runtime,
 and gives plugins a typed API that the platform adapter translates into Phoenix
@@ -79,7 +79,7 @@ Platform-specific notes:
 - **iOS:** the runtime swaps the dispatch slot in the guest's vtable and the
   call slot in the host callbacks' vtable. It uses Foundation HTTP and a
   bundled SQLite. There is no installer or staff hook.
-- **Windows:** the launcher installs itself under `%LOCALAPPDATA%\GumiCord`,
+- **Windows:** the launcher installs itself under `%LOCALAPPDATA%\Gumicord`,
   starts Phoenix with the DLL, and can start a no-plugin fallback when a build
   is not supported. The runtime hooks GPUI builders and native settings.
 - **Linux:** the installer writes a launcher that sets `LD_PRELOAD` and starts
@@ -94,7 +94,7 @@ Platform-specific notes:
 ### Gateway event
 
 1. Phoenix dispatches an event through its registry.
-2. GumiCord's swapped handler decodes the payload into a JS value.
+2. Gumicord's swapped handler decodes the payload into a JS value.
 3. Each plugin's `before` hook runs in registration order. It may mutate the
    payload, return a replacement, or return `false` to drop the event.
 4. The original Phoenix handler runs, unless the event was dropped.
@@ -134,7 +134,7 @@ own plugin state; it is a view over `crates/runtime`.
 
 ## Filesystem
 
-GumiCord's home is separate from Phoenix's data. The exact path depends on the
+Gumicord's home is separate from Phoenix's data. The exact path depends on the
 platform:
 
 | Platform | Home |
@@ -157,7 +157,7 @@ platform:
 ```
 
 Phoenix's own state, including `files/store/<account>/cache.sqlite`, stays in
-Phoenix's data directory. GumiCord reads it only through `phoenix.stores`, with
+Phoenix's data directory. Gumicord reads it only through `phoenix.stores`, with
 the `gateway` permission, and never writes it.
 
 ## Trust boundaries
@@ -193,7 +193,7 @@ Rules:
 
 Every feature installation goes through `health::feature`. A failure records
 the feature name and reason. Settings shows a "Patch Health" card listing the
-features that did not hook and stating that the rest of GumiCord works.
+features that did not hook and stating that the rest of Gumicord works.
 
 A feature must be safe to leave off:
 

@@ -59,7 +59,7 @@ other platforms.
 - [ ] **FONT-T3.4** Log check.
   Done when: no font name, file content, or account data appears in the logs.
 
-## Phase 3b: Font file installer (M8, GumiCord divergence)
+## Phase 3b: Font file installer (M8, Gumicord divergence)
 
 - [x] **FONT-T3b.1** `font_files.rs` config (`fonts.conf`) with atomic write.
   Done when: parse/render round-trips and skips junk; tests pass.

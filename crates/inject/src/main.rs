@@ -12,7 +12,7 @@
 //! Start Menu and Desktop shortcuts, and fetches the site's newest
 //! `phoenix.dll` there before each launch, replacing itself first when the
 //! site ships a newer launcher. Discord's own files stay untouched, so its
-//! updates never undo GumiCord. `--uninstall` removes both.
+//! updates never undo Gumicord. `--uninstall` removes both.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -170,7 +170,7 @@ mod windows {
          MessageBoxW(
             ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("GumiCord").as_ptr(),
+            wide("Gumicord").as_ptr(),
             0x10,
          )
       };
@@ -184,7 +184,7 @@ mod windows {
          MessageBoxW(
             ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("GumiCord").as_ptr(),
+            wide("Gumicord").as_ptr(),
             0x24,
          ) == 6
       }
@@ -378,7 +378,7 @@ mod windows {
       let exe = app.join("Discord.exe");
       if !exe.is_file() {
          misstep::bail!(
-            "Discord Phoenix is not installed at {}. Install it first, then open GumiCord again.",
+            "Discord Phoenix is not installed at {}. Install it first, then open Gumicord again.",
             exe.display()
          );
       }
@@ -405,7 +405,7 @@ mod windows {
       args.next_if(|arg| arg == "--");
       let args: Vec<OsString> = args.collect();
 
-      // A second Discord hands off to the running one and exits, so GumiCord
+      // A second Discord hands off to the running one and exits, so Gumicord
       // would never run in the Discord the user sees.
       let open = running(&exe);
       if !open.is_empty() {
@@ -413,13 +413,13 @@ mod windows {
          let with_gumicord = open.iter().any(|&(_, pid)| has_module(pid, dll_name));
          let restart = if no_runtime {
             ask(
-               "Discord is already running.\n\nRestart it without the GumiCord plugin runtime? A \
+               "Discord is already running.\n\nRestart it without the Gumicord plugin runtime? A \
                 call you are in will end.",
             )
          } else {
             !with_gumicord
                && ask(
-                  "Discord is already running without GumiCord.\n\nRestart it with GumiCord? A call \
+                  "Discord is already running without Gumicord.\n\nRestart it with Gumicord? A call \
                    you are in will end.",
                )
          };
@@ -572,7 +572,7 @@ mod windows {
 
    /// Copies this launcher into `home`, adds its shortcuts once, and brings
    /// the launcher and `phoenix.dll` up to the site's versions. A failed
-   /// update keeps what is already there, so GumiCord still starts offline.
+   /// update keeps what is already there, so Gumicord still starts offline.
    /// `None` when a newer launcher took over the start.
    fn install(local: &Path, home: &Path, self_updated: bool) -> misstep::Result<Option<PathBuf>> {
       fs::create_dir_all(home)?;
@@ -607,7 +607,7 @@ mod windows {
                Ok(true)
             } else {
                misstep::bail!(
-                  "phoenix.dll is not installed at {} and GumiCord has no update site configured",
+                  "phoenix.dll is not installed at {} and Gumicord has no update site configured",
                   dll.display()
                )
             };
@@ -727,7 +727,7 @@ mod windows {
       Ok(())
    }
 
-   /// Whether `launcher.conf`, which GumiCord's settings write into its home
+   /// Whether `launcher.conf`, which Gumicord's settings write into its home
    /// (`crates/runtime-desktop/src/config.rs`), leaves updates on.
    fn auto_update(local: &Path) -> bool {
       let conf = local
@@ -786,7 +786,7 @@ mod windows {
          misstep::bail!("the downloaded phoenix.dll is not a Windows loader");
       }
       if let Err(install) = replace(dll, &fresh) {
-         // A failed swap must not leave GumiCord without a DLL: the one moved
+         // A failed swap must not leave Gumicord without a DLL: the one moved
          // aside went back into place, and this launch carries on with it.
          let _ = fs::remove_file(&fresh);
          if dll.is_file() {
@@ -839,7 +839,7 @@ mod windows {
                home.display()
             ));
          },
-         _ => alert("GumiCord is uninstalled. Discord itself was not changed."),
+         _ => alert("Gumicord is uninstalled. Discord itself was not changed."),
       }
    }
 

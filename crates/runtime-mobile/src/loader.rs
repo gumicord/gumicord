@@ -79,13 +79,13 @@ fn self_update(
    loader: impl FnOnce() -> Result<patcher::Library, String>,
 ) -> Result<(), String> {
    slot.step("Downloading loader...");
-   let _ = crate::picker::toast("Downloading GumiCord update...");
+   let _ = crate::picker::toast("Downloading Gumicord update...");
 
    let loader = loader()?;
    let base = crate::host::base_apk().map_err(|err| format!("Self-update failed: {err}"))?;
    if installed_from_splits(&base) {
       if update::SITE.is_empty() {
-         return Err("Split APK install, and GumiCord has no update site yet".to_owned());
+         return Err("Split APK install, and Gumicord has no update site yet".to_owned());
       }
       let _ = crate::picker::open(update::SITE);
       return Err("Split APK install, update from the site".to_owned());
@@ -109,7 +109,7 @@ fn listed(version: &str, update: &Update) -> Result<patcher::Library, String> {
 /// The site's loader for this phone's ABI, whatever version it is.
 pub fn download() -> Result<patcher::Library, String> {
    let url = update::asset_url(LOADER_ASSET)
-      .ok_or_else(|| "GumiCord has no update site configured".to_owned())?;
+      .ok_or_else(|| "Gumicord has no update site configured".to_owned())?;
    let bytes =
       phoenix_runtime::fetch::get(&url).map_err(|err| format!("Download failed: {err}"))?;
    if !bytes.starts_with(ELF) || memmem::find(&bytes, b"phoenix-version:").is_none() {

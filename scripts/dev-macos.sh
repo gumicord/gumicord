@@ -3,19 +3,19 @@ set -eu
 
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TARGET="${CARGO_TARGET_DIR:-$REPO/target}"
-GUMICORD="$HOME/Library/Application Support/GumiCord"
-COPY="$GUMICORD/GumiCord.app"
+GUMICORD="$HOME/Library/Application Support/Gumicord"
+COPY="$GUMICORD/Gumicord.app"
 DATA="${LIBDISCORD_DATA_DIR:-$HOME/Library/Application Support/libdiscord}/gumicord"
 DISCORD_APP="${DISCORD_APP:-/Applications/Discord Phoenix.app}"
 
 api() {
    tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
-   curl -fsS -H "X-GumiCord-Token: $tok" "$@"
+   curl -fsS -H "X-Gumicord-Token: $tok" "$@"
 }
 
 require_copy() {
    if [ ! -d "$COPY" ]; then
-      echo "No $COPY. Install GumiCord once: $0 install-launcher" >&2
+      echo "No $COPY. Install Gumicord once: $0 install-launcher" >&2
       exit 1
    fi
 }
@@ -126,10 +126,10 @@ case "$cmd" in
       cat <<HELP
 Usage: $0 <command>
 
-  run               Build dev-fast, copy plugins, and relaunch GumiCord (default)
+  run               Build dev-fast, copy plugins, and relaunch Gumicord (default)
   release           Same with the release profile
   launch [profile]  Relaunch with an existing build (default: dev-fast)
-  plugins           Bundle plugins and copy them to GumiCord's home
+  plugins           Bundle plugins and copy them to Gumicord's home
   hot <plugin>      Bundle one plugin and reload it in the running app
   eval '<js>'       Run JS in the plugin runtime
   logs [n]          Last n runtime log lines (default: 40)
@@ -140,7 +140,7 @@ Usage: $0 <command>
   reset [profile]   Delete launcher.conf (re-triggers onboarding) and relaunch
   sigscan <args>    sigscan against Discord Phoenix (check, strings, refs, dis, ...)
   test              Run Rust unit tests
-  install-launcher  Install GumiCord.app from the local installer
+  install-launcher  Install Gumicord.app from the local installer
 
 Launching opens $COPY directly, so the launcher's
 loader update never replaces the dylib this script copies in.

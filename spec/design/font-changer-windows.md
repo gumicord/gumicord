@@ -162,7 +162,7 @@ fonts can be chosen, which the spec accepts.
 - Should the observer also cover a future `gg sans` weight or width variant?
 - Is a runtime-owned persistence path needed, or is plugin storage enough?
 
-## File registration (M8, GumiCord divergence)
+## File registration (M8, Gumicord divergence)
 
 The file installer adds a font file to DirectWrite so its family resolves, then
 lets the substitution above target it. It does not need a `TextSystem` field

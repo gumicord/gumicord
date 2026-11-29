@@ -101,7 +101,7 @@ pub fn main_sections(plugins: &[PluginInfo]) -> Vec<Tree> {
       .collect()
 }
 
-/// One card for what can update: GumiCord and its plugins, and on Android
+/// One card for what can update: Gumicord and its plugins, and on Android
 /// Discord itself.
 fn updates_section() -> Option<Tree> {
    let mut items = gumicord_item().into_iter().collect::<Vec<_>>();
@@ -130,7 +130,7 @@ fn gumicord_item() -> Option<Tree> {
       return Some(column(12.0, vec![
          heading(
             badge(Color::Muted.argb(), 44.0, ICON_RELOAD),
-            "GumiCord",
+            "Gumicord",
             phoenix_runtime::update::VERSION,
             None,
          ),
@@ -139,7 +139,7 @@ fn gumicord_item() -> Option<Tree> {
    };
    let title = update.loader.as_ref().map_or_else(
       || "Plugin updates".to_owned(),
-      |version| format!("GumiCord {version}"),
+      |version| format!("Gumicord {version}"),
    );
    // The IPA is signed, so iOS takes a new loader only from a reinstall.
    let reinstall = cfg!(target_os = "ios") && update.loader.is_some();
@@ -213,7 +213,7 @@ fn discord_item() -> Option<Tree> {
             (
                format!("Discord {}", build.version_name),
                format!(
-                  "Checked for GumiCord \u{00B7} {} MB",
+                  "Checked for Gumicord \u{00B7} {} MB",
                   crate::discord_update::download_size(&build) >> 20
                ),
                None,
@@ -333,7 +333,7 @@ fn debug_section() -> Tree {
 
 pub fn install_sections(status: Option<&(String, i64)>, plugins: &[PluginInfo]) -> Vec<Tree> {
    let mut sections = vec![
-      section("From GumiCord", listed_rows(plugins)),
+      section("From Gumicord", listed_rows(plugins)),
       section("From a URL", vec![text_field(
          Field::Install,
          Some(ICON_PLUGIN),

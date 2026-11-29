@@ -528,7 +528,7 @@ mod macos {
          let at = match phoenix_sigs::macos::relaunch_script(image) {
             Ok(at) => at,
             Err(err) => {
-               log::warn!("relaunch: {err}, an update restarts without GumiCord");
+               log::warn!("relaunch: {err}, an update restarts without Gumicord");
                return;
             },
          };
@@ -537,7 +537,7 @@ mod macos {
          // SAFETY: a string no thread reads while the loader's constructor
          // runs, replaced by one of the same length.
          match unsafe { image.write_code(at, &script) } {
-            Ok(()) => log::info!("relaunch: Discord's updater restarts through GumiCord"),
+            Ok(()) => log::info!("relaunch: Discord's updater restarts through Gumicord"),
             Err(err) => log::warn!("relaunch: {err}"),
          }
       }

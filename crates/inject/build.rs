@@ -23,7 +23,7 @@ fn main() {
    winres::embed(
       winres::Kind::App,
       "gumicord.exe",
-      "GumiCord launcher for Discord Phoenix",
+      "Gumicord launcher for Discord Phoenix",
       Some(MANIFEST),
    );
 }

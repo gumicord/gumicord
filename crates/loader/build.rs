@@ -4,7 +4,7 @@ fn main() {
    winres::embed(
       winres::Kind::Dll,
       "phoenix.dll",
-      "GumiCord runtime for Discord Phoenix",
+      "Gumicord runtime for Discord Phoenix",
       None,
    );
 }

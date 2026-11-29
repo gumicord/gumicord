@@ -106,7 +106,7 @@ pub enum Error {
    Fetch(#[from] fetch::FetchError),
    #[error("{message}")]
    Update { message: String },
-   #[error("update GumiCord to {version} first, the site's plugins need it")]
+   #[error("update Gumicord to {version} first, the site's plugins need it")]
    LoaderOutdated { version: String },
 }
 

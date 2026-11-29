@@ -216,7 +216,7 @@ fn get(
    let target = Target::parse(url)?;
    let ms = |time: Duration| i32::try_from(time.as_millis()).unwrap_or(i32::MAX);
 
-   let agent = wide("GumiCord");
+   let agent = wide("Gumicord");
    // SAFETY: `agent` is NUL-terminated.
    let session = Handle::new(
       unsafe {

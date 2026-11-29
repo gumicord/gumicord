@@ -266,7 +266,7 @@ fn add(toolbar: *mut u8, button: &HeaderButton, cx: *mut c_void) {
    }
 }
 
-/// The `Fn::call` slot of the click handler, shaped like GumiCord's own
+/// The `Fn::call` slot of the click handler, shaped like Gumicord's own
 /// buttons' (`gpui::button_callback`).
 unsafe extern "C" fn on_click(
    data: *const u64,

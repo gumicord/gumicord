@@ -309,7 +309,7 @@ fn os_err(context: &str) -> Error {
    }
 }
 
-/// Builds a crisp 32×32 ARGB GumiCord amber emblem icon for the system tray.
+/// Builds a crisp 32×32 ARGB Gumicord amber emblem icon for the system tray.
 unsafe fn create_gumicord_icon() -> *mut c_void {
    const SIZE: i32 = 32;
    #[expect(
@@ -354,7 +354,7 @@ unsafe fn create_gumicord_icon() -> *mut c_void {
             let pixel = if dist <= 5.5 {
                0xFFFF_F3B0 // warm bright core (BGRA: 0xAARRGGBB in little-endian u32)
             } else if dist <= 12.5 {
-               0xFFF5_9E0B // GumiCord amber
+               0xFFF5_9E0B // Gumicord amber
             } else if dist <= 14.5 {
                0xFF1E_1F22 // dark Discord surface border
             } else {
@@ -421,7 +421,7 @@ unsafe fn add_tray_icon(hwnd: *mut c_void, icon: *mut c_void) -> bool {
    let mut nid = empty_nid(hwnd);
    nid.u_flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
    nid.h_icon = icon;
-   fill_wide(&mut nid.sz_tip, "GumiCord — Click for DevTools");
+   fill_wide(&mut nid.sz_tip, "Gumicord — Click for DevTools");
    // SAFETY: `hwnd` and `icon` are live Win32 handles on the tray thread.
    unsafe { Shell_NotifyIconW(NIM_ADD, &raw mut nid) != 0 }
 }
@@ -441,8 +441,8 @@ fn start_tray() {
 }
 
 fn run_tray_loop() {
-   let class_name = wide("GumiCordTrayWindow");
-   let title = wide("GumiCord");
+   let class_name = wide("GumicordTrayWindow");
+   let title = wide("Gumicord");
    let taskbar_msg_name = wide("TaskbarCreated");
    // SAFETY: Win32 hidden message window, hotkey, and tray registration on
    // dedicated thread.
@@ -771,7 +771,7 @@ fn shell_execute(target: &str) -> Result<(), Error> {
 fn pick_js_path() -> Option<PathBuf> {
    pick_path(
       "JavaScript Plugins (*.js)\0*.js\0All Files (*.*)\0*.*\0\0",
-      "Install GumiCord Plugin (.js)",
+      "Install Gumicord Plugin (.js)",
       "js",
    )
 }
@@ -780,7 +780,7 @@ fn pick_js_path() -> Option<PathBuf> {
 fn pick_font_path() -> Option<PathBuf> {
    pick_path(
       "Fonts (*.ttf;*.otf;*.ttc;*.otc)\0*.ttf;*.otf;*.ttc;*.otc\0All Files (*.*)\0*.*\0\0",
-      "Choose a GumiCord Font",
+      "Choose a Gumicord Font",
       "ttf",
    )
 }
@@ -957,7 +957,7 @@ fn set_autostart(enabled: bool) -> Result<(), Error> {
    let command = if enabled {
       let launcher = launcher().ok_or_else(|| {
          Error::Platform {
-            message: "the GumiCord launcher is not installed".to_owned(),
+            message: "the Gumicord launcher is not installed".to_owned(),
          }
       })?;
       let quoted = format!("\"{}\"", launcher.display());

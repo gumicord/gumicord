@@ -148,4 +148,4 @@ async function count(guildId: string): Promise<void> {
   }
 }
 
-if (!tooltip) phoenix.log.info("member-count: this GumiCord can't add to server tooltips");
+if (!tooltip) phoenix.log.info("member-count: this Gumicord can't add to server tooltips");

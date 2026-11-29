@@ -1,27 +1,27 @@
 //! Desktop Phoenix's User Settings: Discord's own **Phoenix** page shown, and a
-//! native **GumiCord** entry under the sidebar that opens GumiCord's GPUI page.
+//! native **Gumicord** entry under the sidebar that opens Gumicord's GPUI page.
 //!
 //! All patches are build-independent anchor lookups run from [`crate::prepare`]
 //! before Discord's threads:
 //! 1. `is_page_visible`'s range guard (`pages 9..=24`) is lowered to `9..=23`,
 //!    so page 24 (`Other -> Phoenix`) falls through to `return true` and shows
 //!    with Discord's own label and content.
-//! 2. The sidebar's entry push gets a native **GumiCord** row, built by Log
+//! 2. The sidebar's entry push gets a native **Gumicord** row, built by Log
 //!    Out's own constructor and pushed right before Log Out (so under Phoenix),
 //!    and `host::section` (the one loader of `account-loading`) draws
-//!    [`gpui::render_gumicord_page`] instead of the active page while GumiCord is
+//!    [`gpui::render_gumicord_page`] instead of the active page while Gumicord is
 //!    open.
 //! 3. Discord's page-changed handler, which the page setters a sidebar row runs
 //!    call after storing the page (even when it stays the same), closes
-//!    GumiCord, so any sidebar row leaves it.
+//!    Gumicord, so any sidebar row leaves it.
 //!
 //! The active page byte is never written: no page id is free (every value in
 //! `0..30` is a real page, and over a thousand sites read the byte). While
-//! GumiCord is open, the sidebar's selected-page map answers no page during the
+//! Gumicord is open, the sidebar's selected-page map answers no page during the
 //! sidebar's render instead, so the last page's row deselects.
 //!
 //! A build where the sidebar's rows or the handler don't decode falls back to
-//! taking page 24 over, relabeled `GumiCord` in place.
+//! taking page 24 over, relabeled `Gumicord` in place.
 
 use std::{
    ffi::c_void,
@@ -55,7 +55,7 @@ use crate::gpui::{
 /// cmp #0xf`), which the fallback takes over.
 const PHOENIX_PAGE: u8 = 24;
 
-/// The largest sidebar entry and click closure GumiCord's row is built in.
+/// The largest sidebar entry and click closure Gumicord's row is built in.
 const MAX_ENTRY: usize = 0x200;
 const MAX_CLOSURE: usize = 0x40;
 
@@ -107,7 +107,7 @@ type HeaderFn = unsafe extern "C" fn(
    arg2: usize,
 ) -> *mut c_void;
 
-/// What names the active page in the pane's title while GumiCord is open.
+/// What names the active page in the pane's title while Gumicord is open.
 struct Title {
    /// The page-name function.
    name:      NameFn,
@@ -122,7 +122,7 @@ const NO_PAGE: u8 = u8::MAX;
 
 /// The sidebar's `bl` to the selected-page map where the map is too short to
 /// hook and is called directly (macOS), swapped for `mov w0, #NO_PAGE` while
-/// GumiCord is open.
+/// Gumicord is open.
 struct SelectedCall {
    at:        usize,
    call:      u32,
@@ -164,28 +164,28 @@ type RowFn = unsafe extern "C" fn(
    closure: *const u8,
 ) -> *mut u8;
 
-/// What GumiCord's row is built from.
+/// What Gumicord's row is built from.
 struct Rows {
    row:          RowFn,
    click_vtable: usize,
    click_offset: usize,
    icon:         u16,
-   /// GumiCord's click with the layout of Log Out's closure, so Discord frees
+   /// Gumicord's click with the layout of Log Out's closure, so Discord frees
    /// the box Log Out's constructor makes.
    click:        RcFnVtbl,
 }
 
-/// How GumiCord reaches its page on this build.
+/// How Gumicord reaches its page on this build.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
    /// Its own sidebar entry, with page 24 left to Discord.
    Entry,
-   /// Page 24 relabeled and drawn by GumiCord.
+   /// Page 24 relabeled and drawn by Gumicord.
    TakeOver,
 }
 
 static MODE: OnceLock<Mode> = OnceLock::new();
-/// Whether the GumiCord entry was clicked since the last page change.
+/// Whether the Gumicord entry was clicked since the last page change.
 static OPEN: AtomicBool = AtomicBool::new(false);
 static ORIG_SECTION: OnceLock<RenderFn> = OnceLock::new();
 static ORIG_PUSH: OnceLock<PushFn> = OnceLock::new();
@@ -193,21 +193,21 @@ static ORIG_SIDEBAR: OnceLock<RenderFn> = OnceLock::new();
 static ORIG_SELECTED: OnceLock<SelectedFn> = OnceLock::new();
 static TITLE: OnceLock<Title> = OnceLock::new();
 static ORIG_HEADER: OnceLock<HeaderFn> = OnceLock::new();
-/// The page the header is naming with GumiCord open, [`UNTITLED`] otherwise.
+/// The page the header is naming with Gumicord open, [`UNTITLED`] otherwise.
 static TITLE_PAGE: AtomicU16 = AtomicU16::new(UNTITLED);
-/// Set while the sidebar renders with GumiCord open.
+/// Set while the sidebar renders with Gumicord open.
 static UNSELECT: AtomicBool = AtomicBool::new(false);
 static SELECTED_CALL: OnceLock<SelectedCall> = OnceLock::new();
 static ROWS: OnceLock<Rows> = OnceLock::new();
 static ORIG_PAGE_CHANGED: OnceLock<PageChangedFn> = OnceLock::new();
 static PAGE_OFFSET: AtomicUsize = AtomicUsize::new(0);
 
-/// Whether [`install`] hooked the section render that draws GumiCord's page.
+/// Whether [`install`] hooked the section render that draws Gumicord's page.
 pub fn hooked() -> bool {
    ORIG_SECTION.get().is_some()
 }
 
-/// Shows page 24, hooks `host::section`, and adds the GumiCord entry, or takes
+/// Shows page 24, hooks `host::section`, and adds the Gumicord entry, or takes
 /// page 24 over where the entry can't be added.
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    patch_page_visibility(image, ix);
@@ -222,7 +222,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    };
    if install_entry(image, ix, page_offset) {
       let _ = MODE.set(Mode::Entry);
-      log::info!("desktop settings: GumiCord has its own entry, page {PHOENIX_PAGE} stays Phoenix");
+      log::info!("desktop settings: Gumicord has its own entry, page {PHOENIX_PAGE} stays Phoenix");
    } else {
       relabel(image, ix);
    }
@@ -235,7 +235,7 @@ fn found<T>(result: Found<T>) -> Option<T> {
       .ok()
 }
 
-/// Falls back to page 24 as GumiCord: its `Phoenix` name and the `PHOENIX` that
+/// Falls back to page 24 as Gumicord: its `Phoenix` name and the `PHOENIX` that
 /// ends its id replaced in place.
 fn relabel(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    const NAME: &[u8] = b"Phoenix";
@@ -259,7 +259,7 @@ fn relabel(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    match written {
       Ok(()) => {
          let _ = MODE.set(Mode::TakeOver);
-         log::info!("desktop settings: page {PHOENIX_PAGE} is GumiCord");
+         log::info!("desktop settings: page {PHOENIX_PAGE} is Gumicord");
       },
       Err(err) => log::warn!("desktop settings: relabel failed: {err}"),
    }
@@ -322,7 +322,7 @@ fn hook_section(image: &Image<'static>, section: Found<locate::Section>) -> Opti
 }
 
 /// Hooks the page-changed handler, then the sidebar's entry push. The
-/// handler's hook only closes GumiCord, so it is harmless if the push's then
+/// handler's hook only closes Gumicord, so it is harmless if the push's then
 /// fails.
 fn install_entry(
    image: &Image<'static>,
@@ -411,14 +411,14 @@ fn install_entry(
       rows.push
    );
    if !hook_unselect(image, ix, &rows) {
-      log::warn!("desktop settings: the active page stays selected beside GumiCord");
+      log::warn!("desktop settings: the active page stays selected beside Gumicord");
    } else if !hook_title(image, ix, page_offset) {
-      log::warn!("desktop settings: the active page's title stays beside GumiCord");
+      log::warn!("desktop settings: the active page's title stays beside Gumicord");
    }
    true
 }
 
-/// Has the pane's title name GumiCord while it is open: x86 sends the header's
+/// Has the pane's title name Gumicord while it is open: x86 sends the header's
 /// one call of the page-name function through [`title_call_detour`], arm64,
 /// with no call-site hooks, marks the header's render for [`name_detour`].
 fn hook_title(
@@ -453,7 +453,7 @@ fn hook_title(
 }
 
 /// Hooks the page-name function and the header's render, which marks the page
-/// it names while GumiCord is open.
+/// it names while Gumicord is open.
 fn hook_header(
    image: &Image<'static>,
    ix: &crate::located::LazyIndex<'_>,
@@ -484,10 +484,10 @@ fn hook_header(
    Some(name)
 }
 
-/// GumiCord's name, as Discord's own page names are built.
+/// Gumicord's name, as Discord's own page names are built.
 fn gumicord_title(sret: *mut c_void, title: &Title) -> *mut c_void {
    const KEY: &str = "SUNBIRD";
-   const NAME: &str = "GumiCord";
+   const NAME: &str = "Gumicord";
    /// No translation has it, so translate falls back to [`NAME`].
    const HASH: u64 = 0x5355_4E42_4952_4400;
 
@@ -514,7 +514,7 @@ unsafe extern "C" fn title_call_detour(sret: *mut c_void, page: u8) -> *mut c_vo
    unsafe { (title.name)(sret, page) }
 }
 
-/// GumiCord for the page the header names, its parent left alone.
+/// Gumicord for the page the header names, its parent left alone.
 unsafe extern "C" fn name_detour(sret: *mut c_void, page: u8) -> *mut c_void {
    let Some(title) = TITLE.get() else {
       return sret;
@@ -548,7 +548,7 @@ unsafe extern "C" fn header_detour(
 }
 
 /// Hooks the selected-page map, then the sidebar render that has it select no
-/// page row while GumiCord is open. The map's hook alone changes nothing.
+/// page row while Gumicord is open. The map's hook alone changes nothing.
 fn hook_unselect(
    image: &Image<'static>,
    ix: &crate::located::LazyIndex<'_>,
@@ -637,7 +637,7 @@ fn hook_selected(
    orig.is_some_and(|orig| ORIG_SELECTED.set(orig).is_ok())
 }
 
-/// The sidebar render, marked for [`selected_detour`] while GumiCord is open.
+/// The sidebar render, marked for [`selected_detour`] while Gumicord is open.
 unsafe extern "C" fn sidebar_detour(
    sret: *mut RawAnyElement,
    host_state: *mut c_void,
@@ -660,7 +660,7 @@ unsafe extern "C" fn sidebar_detour(
    out
 }
 
-/// No page while the sidebar renders with GumiCord open, so only GumiCord's
+/// No page while the sidebar renders with Gumicord open, so only Gumicord's
 /// row is selected. Its other caller indexes with the page, so it always gets
 /// the real one.
 unsafe extern "C" fn selected_detour(page: u8) -> u8 {
@@ -683,7 +683,7 @@ unsafe extern "C" fn page_changed_detour(state: *mut c_void, cx: *mut c_void) ->
    unsafe { orig(state, cx) }
 }
 
-/// Pushes GumiCord's row right before Log Out's, so it sits under the last
+/// Pushes Gumicord's row right before Log Out's, so it sits under the last
 /// page, Phoenix.
 unsafe extern "C" fn push_detour(list: *mut c_void, entry: *mut u8) {
    let Some(orig) = ORIG_PUSH.get().copied() else {
@@ -700,16 +700,16 @@ unsafe extern "C" fn push_detour(list: *mut c_void, entry: *mut u8) {
    unsafe { orig(list, entry) };
 }
 
-/// Builds GumiCord's row with Log Out's constructor, then swaps in its click.
+/// Builds Gumicord's row with Log Out's constructor, then swaps in its click.
 fn push_gumicord(push: PushFn, list: *mut c_void, rows: &Rows) {
    const ID: &str = "gumicord-settings";
    let mut entry = [0u64; MAX_ENTRY / 8];
    let closure = [0u64; MAX_CLOSURE / 8];
-   let label = SharedString::from_static("GumiCord");
+   let label = SharedString::from_static("Gumicord");
    let open = OPEN.load(Ordering::Acquire);
    // SAFETY: the constructor fills the entry (at most `MAX_ENTRY` bytes) and
    // moves in the static label and the closure's `size` zero bytes, boxed with
-   // Log Out's layout. GumiCord's vtable keeps that layout and drops nothing,
+   // Log Out's layout. Gumicord's vtable keeps that layout and drops nothing,
    // so Discord frees the box as usual, and the push moves the entry in.
    unsafe {
       let entry = entry.as_mut_ptr().cast::<u8>();
@@ -731,7 +731,7 @@ fn push_gumicord(push: PushFn, list: *mut c_void, rows: &Rows) {
    }
 }
 
-/// The GumiCord row's click, in the shape of [`gpui`]'s button callbacks.
+/// The Gumicord row's click, in the shape of [`gpui`]'s button callbacks.
 unsafe extern "C" fn entry_clicked(
    _self: *const u64,
    _event: *const c_void,

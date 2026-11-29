@@ -48,25 +48,25 @@ pub fn check() {
    };
    let (title, advice) = match compare(&installed, &supported) {
       Some(Ordering::Equal) => return,
-      Some(Ordering::Less) => ("Discord is older than GumiCord supports", "Update Discord."),
+      Some(Ordering::Less) => ("Discord is older than Gumicord supports", "Update Discord."),
       Some(Ordering::Greater) => {
          (
-            "Discord is newer than GumiCord supports",
-            "Some features may not work until GumiCord updates.",
+            "Discord is newer than Gumicord supports",
+            "Some features may not work until Gumicord updates.",
          )
       },
       None => {
          (
-            "Discord is not a build GumiCord supports",
+            "Discord is not a build Gumicord supports",
             "Some features may not work.",
          )
       },
    };
    log::warn!("discord version: running {installed}, supported {supported}");
-   let body = format!("Running {installed}, GumiCord supports {supported}. {advice}");
+   let body = format!("Running {installed}, Gumicord supports {supported}. {advice}");
    // Stays until closed: a five second banner at startup goes unread.
    let notice = Notice {
-      source:    "GumiCord".to_owned(),
+      source:    "Gumicord".to_owned(),
       title:     title.to_owned(),
       body:      Some(body.clone()),
       accent:    Some(WARNING),
@@ -79,7 +79,7 @@ pub fn check() {
 }
 
 fn supported() -> Result<Option<String>, String> {
-   let url = asset_url("discord.json").ok_or("GumiCord has no update site configured")?;
+   let url = asset_url("discord.json").ok_or("Gumicord has no update site configured")?;
    let body = phoenix_runtime::fetch::get(&url).map_err(|err| err.to_string())?;
    let mut builds =
       serde_json::from_slice::<Builds>(&body).map_err(|err| format!("discord.json: {err}"))?;

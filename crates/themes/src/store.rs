@@ -1,4 +1,4 @@
-//! Disk storage for GumiCord's `themes/` folder and `themes.json` config.
+//! Disk storage for Gumicord's `themes/` folder and `themes.json` config.
 
 use std::{
    fs,
@@ -243,7 +243,7 @@ mod tests {
       let css = r"
          /**
           * @name Catppuccin Dual
-          * @author GumiCord
+          * @author Gumicord
           * @version 1.0.0
           * @description Adaptive dark and light palette
           */
@@ -266,7 +266,7 @@ mod tests {
 
       let spec = ThemeSpec::parse_css(css);
       assert_eq!(spec.meta.name, "Catppuccin Dual");
-      assert_eq!(spec.meta.author.as_deref(), Some("GumiCord"));
+      assert_eq!(spec.meta.author.as_deref(), Some("Gumicord"));
       assert_eq!(spec.meta.version.as_deref(), Some("1.0.0"));
       assert_eq!(spec.radius_scale, Some(1.25));
 

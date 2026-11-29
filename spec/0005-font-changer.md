@@ -9,7 +9,7 @@ Requirement prefix: FONT
 
 Phoenix embeds its UI fonts (`gg sans`, `gg sans mono`, `ABC Ginto`) and has no
 font setting. Users who need a different font for readability, accessibility, or
-preference cannot change it without patching the binary. GumiCord swaps the
+preference cannot change it without patching the binary. Gumicord swaps the
 requested family for an installed system font at text-layout time, so the change
 is live, needs no restart, and resets cleanly.
 
@@ -28,7 +28,7 @@ is live, needs no restart, and resets cleanly.
 - `FONT-6` The font changer is a thin plugin over a native `phoenix.fonts` API.
   The API is always present; the plugin supplies the search-and-pick UI.
 - `FONT-7` Font names and settings stay local. Nothing is uploaded or logged.
-- `FONT-8` (GumiCord divergence, Accepted) Install a font file: accept any
+- `FONT-8` (Gumicord divergence, Accepted) Install a font file: accept any
   `.ttf`, `.otf`, or `.ttc` the user picks, validate it, copy it under
   `home/fonts`, and register it with DirectWrite so it applies after a restart.
   This is the lead signature feature (`PROD-10`, roadmap M8) and is not in
@@ -47,7 +47,7 @@ is live, needs no restart, and resets cleanly.
 ## User experience
 
 The `font-changer` bundled plugin adds two settings on its page in
-Settings -> GumiCord:
+Settings -> Gumicord:
 
 | Setting | Type | Behavior |
 |---|---|---|
@@ -71,9 +71,9 @@ Unloading or disabling the plugin clears the fonts and restores Phoenix's,
 because `phoenix.fonts` tracks the owning plugin the same way `phoenix.themes`
 does.
 
-### Built-in Appearance card (GumiCord divergence)
+### Built-in Appearance card (Gumicord divergence)
 
-Settings -> GumiCord -> General & Updates has an Appearance card that works with
+Settings -> Gumicord -> General & Updates has an Appearance card that works with
 all plugins disabled:
 
 - A **System font** row opens a dropdown anchored below it (an absolutely

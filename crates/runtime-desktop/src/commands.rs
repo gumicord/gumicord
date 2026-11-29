@@ -130,7 +130,7 @@ fn add_entries(body: Vec<u8>) -> Vec<u8> {
    };
    let app = App {
       id:          APP_ID,
-      name:        "GumiCord",
+      name:        "Gumicord",
       description: "",
       icon:        None,
       flags:       "0",

@@ -211,7 +211,7 @@ const TOKEN_COOKIE: &str = "gumicord_token";
 /// Makes every request carry a random per-start token, and writes it to
 /// `token_file` for local tools like `scripts/dev.ps1`.
 ///
-/// The token comes as `?token=`, an `X-GumiCord-Token` header or the cookie
+/// The token comes as `?token=`, an `X-Gumicord-Token` header or the cookie
 /// `/ui?token=` sets. Platforms whose shell is always on call this: any local
 /// process or app could otherwise reach `/eval` and run JS with the session.
 pub fn require_token(token_file: &Path) {

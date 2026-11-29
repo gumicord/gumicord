@@ -1,4 +1,4 @@
-//! The first-launch modal: how the launcher starts GumiCord, saved to
+//! The first-launch modal: how the launcher starts Gumicord, saved to
 //! `launcher.conf` however it is closed. A modal hook that installed but never
 //! draws is a silent failure only this notices, so a modal that stays undrawn
 //! hands over to [`crate::recovery`].
@@ -84,25 +84,25 @@ fn spec() -> PageModalSpec {
          }
       };
    PageModalSpec {
-      title:    "Welcome to GumiCord".to_owned(),
+      title:    "Welcome to Gumicord".to_owned(),
       sections: vec![
          ModalSection::Text {
             title: None,
-            text:  "GumiCord is running inside Discord. Choose how it starts; you can change this \
-                    any time in User Settings -> GumiCord -> General."
+            text:  "Gumicord is running inside Discord. Choose how it starts; you can change this \
+                    any time in User Settings -> Gumicord -> General."
                .to_owned(),
          },
          switch(
             "gumicord-onboard-auto-start",
-            "Start GumiCord on login",
-            "Open Discord with GumiCord when you sign in to your computer.",
+            "Start Gumicord on login",
+            "Open Discord with Gumicord when you sign in to your computer.",
             config.auto_start,
             |config, on| config.auto_start = on,
          ),
          switch(
             "gumicord-onboard-auto-update",
-            "Auto-update GumiCord on launch",
-            "Download the newest GumiCord loader each time the launcher starts Discord.",
+            "Auto-update Gumicord on launch",
+            "Download the newest Gumicord loader each time the launcher starts Discord.",
             config.auto_update,
             |config, on| config.auto_update = on,
          ),

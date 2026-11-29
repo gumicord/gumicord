@@ -9,12 +9,12 @@ Requirement prefix: UI
 
 A client mod is only usable if users can find it, understand what is loaded,
 and undo a change without editing files. Phoenix has no plugin settings page, so
-GumiCord supplies its own inside the client, with the same controls on desktop
+Gumicord supplies its own inside the client, with the same controls on desktop
 and mobile and a first-run flow that explains the launcher options.
 
 ## Goals
 
-- `UI-1` Settings -> GumiCord opens the plugin list, catalog, and general
+- `UI-1` Settings -> Gumicord opens the plugin list, catalog, and general
   options on every platform.
 - `UI-2` A plugin page shows its version, author, permissions, settings, error
   state, and install origin.
@@ -30,7 +30,7 @@ and mobile and a first-run flow that explains the launcher options.
 
 ## Desktop layout
 
-The desktop page is a GPUI page in User Settings. Its header shows the GumiCord
+The desktop page is a GPUI page in User Settings. Its header shows the Gumicord
 version, the enabled plugin count, and the DevTools shortcut. Three tabs follow.
 
 ### Plugins
@@ -71,7 +71,7 @@ desktop only until the mobile adapters exist.
 ## Mobile layout
 
 Mobile settings are built from UI ops and follow the same information
-architecture: a GumiCord page with plugin rows, a plugin detail page, and a
+architecture: a Gumicord page with plugin rows, a plugin detail page, and a
 general page. Native controls differ, but the labels and accessibility ids stay
 the same.
 
@@ -96,7 +96,7 @@ caller's default, usually cancel.
 
 ## Onboarding
 
-On first launch, a "Welcome to GumiCord" modal explains that GumiCord runs
+On first launch, a "Welcome to Gumicord" modal explains that Gumicord runs
 inside Discord and asks how it should start:
 
 - Auto-start at login.
@@ -125,7 +125,7 @@ Desktop and mobile use the same prefixes:
 | `gumicord-set-<plugin>-<key>` | A plugin setting row. |
 | `gumicord-cat-<name>` | Catalog install row. |
 | `gumicord-font-*` | Font changer controls. |
-| `phoenix-<title>` | A GumiCord page or section on mobile. |
+| `phoenix-<title>` | A Gumicord page or section on mobile. |
 
 Tests locate views with `uiautomator dump` by resource id, never by guessed
 coordinates. A blind tap once opened a reply draft in a real channel; do not
@@ -138,7 +138,7 @@ repeat that.
 | No plugins | "Nothing here" with a hint to install one. |
 | Plugin failed | The plugin card stays, marked Failed, with the error and a reload action. |
 | Catalog offline | A retry card with the fetch error. |
-| Updates disabled | The update card says GumiCord has no update site configured. |
+| Updates disabled | The update card says Gumicord has no update site configured. |
 | Feature unhealthy | The Patch Health card lists the feature and says the rest works. |
 | Font unsupported | The Appearance card is disabled with the reason. |
 
@@ -159,7 +159,7 @@ See `0007-security-and-privacy.md`.
 
 ## Acceptance criteria
 
-- `AC-UI-1` Settings -> GumiCord opens on desktop and mobile with the plugin
+- `AC-UI-1` Settings -> Gumicord opens on desktop and mobile with the plugin
   list, catalog, and general sections.
 - `AC-UI-2` A plugin card shows name, version, author, state, and permissions,
   and expands to its settings.

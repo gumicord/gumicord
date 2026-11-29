@@ -78,7 +78,7 @@ function Get-DebugHeaders {
    if (-not $Desktop) { return @{} }
    $tokenFile = Join-Path $env:LOCALAPPDATA "DiscordPhoenix\gumicord\debug-shell-token"
    if (-not (Test-Path $tokenFile)) { return @{} }
-   @{ "X-GumiCord-Token" = (Get-Content $tokenFile -Raw).Trim() }
+   @{ "X-Gumicord-Token" = (Get-Content $tokenFile -Raw).Trim() }
 }
 
 function Invoke-DebugGet([string]$Path) {

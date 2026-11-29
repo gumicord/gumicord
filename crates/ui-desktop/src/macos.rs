@@ -120,14 +120,14 @@ impl DesktopHost for Host {
    }
 
    /// `$GUMICORD`, which `gumicord-macos.sh` sets in the copy's
-   /// `LSEnvironment`, else where it installs `GumiCord.app`.
+   /// `LSEnvironment`, else where it installs `Gumicord.app`.
    fn launcher() -> Option<PathBuf> {
       let home = std::env::var_os("HOME").map(PathBuf::from);
       std::env::var_os("GUMICORD")
          .map(PathBuf::from)
          .into_iter()
-         .chain([PathBuf::from("/Applications/GumiCord.app")])
-         .chain(home.map(|home| home.join("Applications/GumiCord.app")))
+         .chain([PathBuf::from("/Applications/Gumicord.app")])
+         .chain(home.map(|home| home.join("Applications/Gumicord.app")))
          .find(|app| app.join("Contents/MacOS/gumicord").is_file())
    }
 
@@ -142,7 +142,7 @@ impl DesktopHost for Host {
          };
       }
       let app =
-         Self::launcher().ok_or_else(|| platform("GumiCord.app is not installed".to_owned()))?;
+         Self::launcher().ok_or_else(|| platform("Gumicord.app is not installed".to_owned()))?;
       let plist = format!(
          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST \
           1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist \
@@ -186,11 +186,11 @@ impl DesktopHost for Host {
    }
 
    fn pick_js_path() -> Option<PathBuf> {
-      pick_panel("Install GumiCord Plugin (.js)", "js")
+      pick_panel("Install Gumicord Plugin (.js)", "js")
    }
 
    fn pick_font_path() -> Option<PathBuf> {
-      pick_panel("Choose a GumiCord Font", "ttf")
+      pick_panel("Choose a Gumicord Font", "ttf")
    }
 
    fn notify(title: &str, body: &str) {
@@ -519,7 +519,7 @@ fn start_status_item() {
    // life of the process.
    unsafe {
       let bar = send(class(c"NSStatusBar"), sel(c"systemStatusBar"));
-      let target = target_object(c"GumiCordTrayTarget", &[(
+      let target = target_object(c"GumicordTrayTarget", &[(
          c"gumicordTray:",
          tray_clicked as *const c_void,
          c"v@:@",
@@ -537,19 +537,19 @@ fn start_status_item() {
          class(c"NSImage"),
          sel(c"imageWithSystemSymbolName:accessibilityDescription:"),
          ns_string("bird"),
-         ns_string("GumiCord"),
+         ns_string("Gumicord"),
       );
       if image.is_null() {
-         send_id(button, sel(c"setTitle:"), ns_string("GumiCord"));
+         send_id(button, sel(c"setTitle:"), ns_string("Gumicord"));
       } else {
          send_id(button, sel(c"setImage:"), image);
       }
-      send_id(button, sel(c"setToolTip:"), ns_string("GumiCord"));
+      send_id(button, sel(c"setToolTip:"), ns_string("Gumicord"));
 
       let menu = send_id(
          send(class(c"NSMenu"), sel(c"alloc")),
          sel(c"initWithTitle:"),
-         ns_string("GumiCord"),
+         ns_string("Gumicord"),
       );
       for (at, entry) in TrayAction::MENU.iter().enumerate() {
          let menu_item = entry.map_or_else(
@@ -586,7 +586,7 @@ struct Shortcut {
    run:       fn(),
 }
 
-/// GumiCord's shortcuts while Discord is focused: Command-Shift-C opens its
+/// Gumicord's shortcuts while Discord is focused: Command-Shift-C opens its
 /// `DevTools`, which Discord leaves free. Matched by physical key code so
 /// non-Latin layouts (Russian, Greek, etc.) trigger the same key.
 const KVK_ANSI_C: u16 = 0x08;

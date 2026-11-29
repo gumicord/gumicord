@@ -30,14 +30,14 @@ use crate::{
 };
 /// This build's version, `<UTC commit date>-<short hash>` (`build.rs`).
 pub const VERSION: &str = env!("PHOENIX_VERSION");
-/// Where GumiCord publishes `version.json`, `plugins/` and `discord.json`: the
+/// Where Gumicord publishes `version.json`, `plugins/` and `discord.json`: the
 /// CDN host in front of GitHub Pages.
 pub const ASSETS: &str = "https://gumicord.azswkhn.f5.si";
 
 /// The install page, the site host.
 pub const SITE: &str = "https://gumi.azswkhn.f5.si";
 
-/// Whether `url` is a GumiCord asset URL, so a build without a site downloads
+/// Whether `url` is a Gumicord asset URL, so a build without a site downloads
 /// and checks nothing.
 #[must_use]
 pub fn asset_url(path: &str) -> Option<String> {
@@ -46,7 +46,7 @@ pub fn asset_url(path: &str) -> Option<String> {
 
 /// The asset URL, or an error naming what is unset.
 fn asset_path(path: &str) -> Result<String, String> {
-   asset_url(path).ok_or_else(|| "GumiCord has no update site configured".to_owned())
+   asset_url(path).ok_or_else(|| "Gumicord has no update site configured".to_owned())
 }
 
 /// Where `bundle-plugins.ts` reads the version from the loader the site ships.
@@ -391,8 +391,8 @@ pub fn check_now() {
          },
          Ok(None) => {
             log::info!("up to date ({VERSION})");
-            slot.finish(Some(format!("GumiCord {VERSION} is up to date.")));
-            crate::toast("GumiCord is up to date");
+            slot.finish(Some(format!("Gumicord {VERSION} is up to date.")));
+            crate::toast("Gumicord is up to date");
          },
          Err(err) => {
             log::info!("update check: {err}");
@@ -424,7 +424,7 @@ pub fn apply() {
       let Some(update) = update else {
          log::info!("update apply: up to date ({VERSION})");
          drop(slot);
-         crate::toast("GumiCord is up to date");
+         crate::toast("Gumicord is up to date");
          return;
       };
       // The site's plugins are built against its loader and can call API this
@@ -437,7 +437,7 @@ pub fn apply() {
             return;
          }
          let msg = format!(
-            "GumiCord {version} is available, {}.",
+            "Gumicord {version} is available, {}.",
             platform.loader_update_hint()
          );
          slot.finish(Some(msg.clone()));
@@ -541,7 +541,7 @@ fn install_update(name: &str, source: String) -> Result<(), String> {
    if let Some(min) = crate::Header::from(source.as_str()).min_gumicord
       && outdated(&min)
    {
-      return Err(format!("needs GumiCord {min}, update GumiCord first"));
+      return Err(format!("needs Gumicord {min}, update Gumicord first"));
    }
    same_reach(name, &source)?;
    crate::save_source(name, source).map_err(|err| err.to_string())

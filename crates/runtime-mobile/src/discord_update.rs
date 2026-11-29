@@ -266,7 +266,7 @@ pub fn check() {
          }
          crate::patches::banners::show_banner(
             "Discord update available".to_owned(),
-            Some(format!("{name}, checked for GumiCord. Tap to update")),
+            Some(format!("{name}, checked for Gumicord. Tap to update")),
             Some("res://ic_mana_puzzle_piece_retry".to_owned()),
             Some(crate::ACCENT),
             8000,
@@ -401,7 +401,7 @@ fn update(build: &Build) -> Result<(), String> {
          })
          .chain(
             [
-               "Download the GumiCord loader",
+               "Download the Gumicord loader",
                "Patch and sign",
                "Open the installer",
             ]
@@ -621,7 +621,7 @@ fn download(build: &Build, name: &str, progress: &mut Progress) -> Result<Vec<u8
       });
    if found != split.sha256 {
       return Err(format!(
-         "{} differs from the build GumiCord checked",
+         "{} differs from the build Gumicord checked",
          label(name)
       ));
    }

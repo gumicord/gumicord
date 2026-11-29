@@ -7,7 +7,7 @@ Requirement prefix: BUILD
 
 ## Problem
 
-GumiCord hooks a fast-moving native client on five platforms. A change that
+Gumicord hooks a fast-moving native client on five platforms. A change that
 compiles on Windows can fail on arm32, a clean build says nothing about the
 bridge, and a release that ships without signing or checksum verification can
 break every install. The build and verification steps have to be explicit and
@@ -157,7 +157,7 @@ gap is listed in `0009-roadmap.md`.
 8. Push to `main`. CI deploys to `assets.gumicord.dev`, and the site picks it
    up within ten minutes.
 
-Update checks are disabled until GumiCord has its own site. Until then, a
+Update checks are disabled until Gumicord has its own site. Until then, a
 release does not enable the update path and a launcher never downloads Sunbird
 assets.
 

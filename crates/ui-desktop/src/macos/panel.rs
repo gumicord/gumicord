@@ -602,7 +602,7 @@ fn target() -> Id {
    static TARGET: LazyLock<usize> = LazyLock::new(|| {
       // SAFETY: on the main thread; each IMP matches its ObjC type encoding.
       unsafe {
-         target_object(c"GumiCordPanelTarget", &[
+         target_object(c"GumicordPanelTarget", &[
             (c"gumicordPanel:", panel_clicked as *const c_void, c"v@:@"),
             (
                c"windowShouldClose:",

@@ -46,7 +46,7 @@ the same change.
 | `crates/runtime-mobile/src/host.rs` | Phoenix's host call, event, and field numbers, read at startup from the installed APK's dex name table or the host's Swift name table on iOS (`host::send` and `host::ask` call host modules). |
 | `crates/runtime-mobile/src/picker.rs` | File picker, toasts, clipboard, and links through Phoenix's host modules. |
 | `crates/runtime-mobile/src/install.rs`, `loader.rs` | APK self-update and Android's installer opened through Discord's `FileProvider`. |
-| `crates/runtime-desktop` | Desktop runtime for `Discord.exe`, Linux `discord-phoenix`, and macOS `Discord`: access gate, HTTP transport hooks, GumiCord pages in User Settings, message accessories, and the tray (`os.rs` holds per-OS code). |
+| `crates/runtime-desktop` | Desktop runtime for `Discord.exe`, Linux `discord-phoenix`, and macOS `Discord`: access gate, HTTP transport hooks, Gumicord pages in User Settings, message accessories, and the tray (`os.rs` holds per-OS code). |
 | `crates/ui-mobile` | Typed codec for mobile UI-op batches (`src/props.in` is Phoenix's prop table, `templates.json` holds captured layouts, `motion.rs` drives native springs, `mirror.rs` keeps a live view tree for host tests). |
 | `crates/ui-desktop` | Desktop UI host primitives (clipboard, URLs, notifications, tray, GPUI surface hooks), one file per OS. |
 | `crates/wire` | Tagged values and bridge frames (`HostCall`, `DispatchEvent`). |
@@ -62,7 +62,7 @@ the same change.
 | `scripts/*.nu` | `phoenix.nu` builds, patches, and installs on a phone; `site.nu` builds the site's native libs and wasm. |
 | `scripts/gumicord-{linux,macos}.sh` | Desktop installers served by the site. Each creates a launcher that fetches the loader before every start and leaves Discord's own files untouched. |
 | `scripts/dev.ps1` | Windows dev loop (details below). |
-| `scripts/dev-macos.sh` | macOS dev loop: builds, copies plugins, relaunches the installed `GumiCord.app` copy with the new dylib, and wraps the debug shell (`help` lists commands). |
+| `scripts/dev-macos.sh` | macOS dev loop: builds, copies plugins, relaunches the installed `Gumicord.app` copy with the new dylib, and wraps the debug shell (`help` lists commands). |
 
 ## Building
 
@@ -136,9 +136,9 @@ Never send UI ops from the main thread (Rust may hold the UI lock while waiting 
 ### macOS Desktop
 
 **App bundle, launcher, and environment**
-`Discord Phoenix.app` uses the hardened runtime, so dyld ignores `DYLD_INSERT_LIBRARIES`. `gumicord-macos.sh` clones it (`cp -c`, free on APFS) into `~/Library/Application Support/gumicord/GumiCord.app`, renames it, sets `DYLD_INSERT_LIBRARIES` and `GUMICORD` in its Info.plist `LSEnvironment`, and ad-hoc signs it (Discord relaunches itself with bare `open -n`, which would drop a launcher's `--env`; after an update the loader rewrites Discord's relaunch script to open `$GUMICORD`, which re-signs the newer copy, and quits any uninjected copy first). In-place patching was rejected because writing into the bundle needs App Management with SIP on, dyld refuses to launch if the library is missing, each update swaps the bundle, and a Developer ID wouldn't cover keychain or App Group entitlements bound to Discord's team id.
+`Discord Phoenix.app` uses the hardened runtime, so dyld ignores `DYLD_INSERT_LIBRARIES`. `gumicord-macos.sh` clones it (`cp -c`, free on APFS) into `~/Library/Application Support/gumicord/Gumicord.app`, renames it, sets `DYLD_INSERT_LIBRARIES` and `GUMICORD` in its Info.plist `LSEnvironment`, and ad-hoc signs it (Discord relaunches itself with bare `open -n`, which would drop a launcher's `--env`; after an update the loader rewrites Discord's relaunch script to open `$GUMICORD`, which re-signs the newer copy, and quits any uninjected copy first). In-place patching was rejected because writing into the bundle needs App Management with SIP on, dyld refuses to launch if the library is missing, each update swaps the bundle, and a Developer ID wouldn't cover keychain or App Group entitlements bound to Discord's team id.
 
-Phoenix re-execs itself once with its malloc settings and `DISCORD_DESKTOP_MALLOC_REEXEC=1` unless `LSEnvironment` already set them, so the loader starts only in the final image (with SIP off, dyld kills any arm64e child like `osascript` or `nohup` that inherits an arm64 library). Data lives in `~/Library/Application Support/libdiscord` (or `LIBDISCORD_DATA_DIR`), with GumiCord's home in its `gumicord/` subdir; tokens stay in the login keychain, so pointing `LIBDISCORD_DATA_DIR` elsewhere still signs into the owner's accounts.
+Phoenix re-execs itself once with its malloc settings and `DISCORD_DESKTOP_MALLOC_REEXEC=1` unless `LSEnvironment` already set them, so the loader starts only in the final image (with SIP off, dyld kills any arm64e child like `osascript` or `nohup` that inherits an arm64 library). Data lives in `~/Library/Application Support/libdiscord` (or `LIBDISCORD_DATA_DIR`), with Gumicord's home in its `gumicord/` subdir; tokens stay in the login keychain, so pointing `LIBDISCORD_DATA_DIR` elsewhere still signs into the owner's accounts.
 
 **Logs, debugging, and arm64 hooks**
 Stream logs with `/usr/bin/log stream --predicate 'eventMessage CONTAINS "phoenix:"'`. After killed launches, pass `--args -ApplePersistenceIgnoreState YES` or macOS's "reopen windows?" alert stalls Discord; opening a `discord://-/channels/<guild>/<channel>` URL with `open -a <copy>` loads a channel without manual input. The binary has no symbols (`sigscan strings`/`refs`/`flat` resolve `adrp` pairs and outlined stubs); lldb attaches over ssh once Developer Mode is on (`DevToolsSecurity -enable`), using `script dbg = lldb.debugger; threading.Timer(n, lambda: dbg.GetSelectedTarget().GetProcess().SendAsyncInterrupt()).start()` + `detach` to end waits (never set `process handle SIGTRAP -p true`, which kills Discord).

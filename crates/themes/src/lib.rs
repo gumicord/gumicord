@@ -1,4 +1,4 @@
-//! Shared GumiCord theme parser, semantic token mapper, and persistence layer.
+//! Shared Gumicord theme parser, semantic token mapper, and persistence layer.
 //!
 //! Platform-agnostic core consumed by desktop (`ManaTheme` semantic engine),
 //! mobile, and the theme catalog / Settings UI.

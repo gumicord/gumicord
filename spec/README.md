@@ -1,9 +1,9 @@
-# GumiCord Specifications
+# Gumicord Specifications
 
 Status: Active
 Last updated: 2026-11-28
 
-This folder is the source of truth for what GumiCord does, why it does it, and
+This folder is the source of truth for what Gumicord does, why it does it, and
 how a change is proven. Code follows the specs here, not the other way around.
 If implementation and spec disagree, either the code is wrong or the spec needs
 an explicit change. Silent drift is a bug.

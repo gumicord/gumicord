@@ -892,7 +892,7 @@ pub fn refill_page_fields() {
 }
 
 /// Which kept field entity a field draws: the modals' one-line and multiline
-/// fields, or the GumiCord page's search box.
+/// fields, or the Gumicord page's search box.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FieldSlot {
    Url,
@@ -906,7 +906,7 @@ pub struct PageField {
    pub text:    String,
 }
 
-/// The GumiCord page's search box, which keeps its text while the page is
+/// The Gumicord page's search box, which keeps its text while the page is
 /// closed.
 pub fn search_field(app: *mut c_void, window: *mut c_void) -> Option<PageField> {
    let tf = FIELD_SYM.get()?;
@@ -3055,7 +3055,7 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
             FieldTarget::Install => {
                (
                   "Install Plugin from URL".to_owned(),
-                  Some("Paste an https:// URL pointing to a GumiCord .js plugin bundle.".to_owned()),
+                  Some("Paste an https:// URL pointing to a Gumicord .js plugin bundle.".to_owned()),
                )
             },
          };

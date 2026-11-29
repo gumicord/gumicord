@@ -263,7 +263,7 @@ impl Platform for Mobile {
                },
             );
             banners::show_banner(
-               "GumiCord update available".to_owned(),
+               "Gumicord update available".to_owned(),
                Some(body),
                Some("res://ic_mana_puzzle_piece_retry".to_owned()),
                Some(ACCENT),

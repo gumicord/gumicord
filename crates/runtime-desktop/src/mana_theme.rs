@@ -98,11 +98,11 @@ static PENDING_APPLY: AtomicBool = AtomicBool::new(false);
 /// from the resolved active mode's palette.
 static RADIUS_SCALE: AtomicU32 = AtomicU32::new(f32::NAN.to_bits());
 
-/// Lock-free cached `GumiCordPalette` RGBA words, refreshed once whenever
+/// Lock-free cached `GumicordPalette` RGBA words, refreshed once whenever
 /// `active_colors` changes so GPUI render passes never lock `STATE` or call
 /// `SemanticColors::get_mut`.
 static PALETTE_CACHE: [AtomicU32; 9] = {
-   let d = GumiCordPalette::DEFAULT.to_rgba_words();
+   let d = GumicordPalette::DEFAULT.to_rgba_words();
    [
       AtomicU32::new(d[0]),
       AtomicU32::new(d[1]),
@@ -216,7 +216,7 @@ struct BaseSnapshot {
    /// Detected dark/light mode of Discord's base theme.
    base_mode:              ThemeMode,
    /// Discord's original `Option<GradientTheme>` discriminant byte so clearing
-   /// a GumiCord theme restores Nitro gradients cleanly.
+   /// a Gumicord theme restores Nitro gradients cleanly.
    orig_gradient_tag:      u8,
    /// Discord's original static (`tag == 0`) `SemanticColors` pointer when the
    /// base theme was static, restored on clear so Discord's own pointer is back.
@@ -235,11 +235,11 @@ struct ThemeState {
    /// stack.
    ephemeral_active:  bool,
    base:              Option<BaseSnapshot>,
-   /// Whether the currently installed `ManaTheme` global is a GumiCord-patched
+   /// Whether the currently installed `ManaTheme` global is a Gumicord-patched
    /// copy (so a no-op clear does not overwrite an unmodified Nitro gradient).
    patched_installed: bool,
    /// Most recently installed `SemanticColors` bytes (themed or base), for
-   /// live token inspection and GumiCord UI chrome.
+   /// live token inspection and Gumicord UI chrome.
    active_colors:     Option<AlignedBuf>,
    active_mode:       ThemeMode,
    /// Fixed rotating ring of 8-byte-aligned owned `SemanticColors` buffers
@@ -903,10 +903,10 @@ pub fn radius_scale() -> Option<f32> {
    val.is_finite().then_some(val)
 }
 
-/// Live semantic colors for GumiCord's own GPUI chrome (settings cards,
+/// Live semantic colors for Gumicord's own GPUI chrome (settings cards,
 /// dividers, modals, code blocks, and notification banners).
 #[derive(Clone, Copy, Debug)]
-pub struct GumiCordPalette {
+pub struct GumicordPalette {
    pub bg_surface: Color,
    pub bg_code:    Color,
    pub border:     Color,
@@ -919,7 +919,7 @@ pub struct GumiCordPalette {
    pub icon:       Color,
 }
 
-impl GumiCordPalette {
+impl GumicordPalette {
    const DEFAULT: Self = Self {
       bg_surface: Color::rgb(0x2B, 0x2D, 0x31),
       bg_code:    Color::rgb(0x12, 0x14, 0x1A),
@@ -947,7 +947,7 @@ impl GumiCordPalette {
    }
 }
 
-impl Default for GumiCordPalette {
+impl Default for GumicordPalette {
    fn default() -> Self {
       Self::DEFAULT
    }
@@ -970,11 +970,11 @@ pub const fn color_to_argb(color: Color) -> u32 {
       | (color.b as u32)
 }
 
-/// Lock-free read of GumiCord's cached live UI palette (zero mutex or `get_mut`
+/// Lock-free read of Gumicord's cached live UI palette (zero mutex or `get_mut`
 /// work on the render thread).
 #[must_use]
-pub fn gumicord_palette() -> GumiCordPalette {
-   GumiCordPalette {
+pub fn gumicord_palette() -> GumicordPalette {
+   GumicordPalette {
       bg_surface: Color::from_rgba_u32(PALETTE_CACHE[0].load(Ordering::Relaxed)),
       bg_code:    Color::from_rgba_u32(PALETTE_CACHE[1].load(Ordering::Relaxed)),
       border:     Color::from_rgba_u32(PALETTE_CACHE[2].load(Ordering::Relaxed)),
@@ -987,14 +987,14 @@ pub fn gumicord_palette() -> GumiCordPalette {
    }
 }
 
-fn store_palette_cache(pal: GumiCordPalette) {
+fn store_palette_cache(pal: GumicordPalette) {
    for (slot, word) in PALETTE_CACHE.iter().zip(pal.to_rgba_words()) {
       slot.store(word, Ordering::Relaxed);
    }
 }
 
 fn refresh_palette_cache(hooks: &Hooks, colors: &AlignedBuf) {
-   let fallback = GumiCordPalette::default();
+   let fallback = GumicordPalette::default();
    let mut table = colors.clone();
    let mut pick = |names: &[&str], default: Color| -> Color {
       for name in names {
@@ -1005,7 +1005,7 @@ fn refresh_palette_cache(hooks: &Hooks, colors: &AlignedBuf) {
       }
       default
    };
-   store_palette_cache(GumiCordPalette {
+   store_palette_cache(GumicordPalette {
       bg_surface: pick(
          &["background-surface-high", "background-base-lower"],
          fallback.bg_surface,
@@ -1262,7 +1262,7 @@ fn valid_theme_ref(hooks: &Hooks, incoming: &[u8]) -> bool {
    }
 }
 
-/// Returns whether `incoming`'s `colors_ref` points to one of GumiCord's own
+/// Returns whether `incoming`'s `colors_ref` points to one of Gumicord's own
 /// published `color_ring` slots (or `dummy_colors`), which happens when
 /// Discord clones the currently installed `ManaTheme` to update a non-color
 /// field and passes it back through `set_global`.
@@ -1291,7 +1291,7 @@ fn handle_set_global(hooks: &Hooks, app: *mut c_void, incoming: *mut u8, consume
          let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
          state.active_colors = None;
          state.patched_installed = false;
-         store_palette_cache(GumiCordPalette::default());
+         store_palette_cache(GumicordPalette::default());
          sync_radius_scale(None);
          state.base.take()
       };
