@@ -1132,7 +1132,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sunhook-sys"
 version = "0.1.0"
-source = "git+https://github.com/sunbird-tools/sunhook#21aacda5e0937dc01a8055198ceb037ec11fa052"
+source = "git+https://github.com/sunbird-tools/sunhook#c95fa167783417f4a0df8de804d8dc273ee222f6"
 dependencies = [
  "cc",
  "libc",
