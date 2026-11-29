@@ -65,9 +65,7 @@ jobs:
           fi
           if [ -n "$LINUX_ARM64" ]; then
             appimage "$LINUX_ARM64" linux-arm64
-            echo "::group::linux arm64"
-            target/release/sigscan linux-arm64/usr/bin/discord-phoenix check || echo "::warning::linux arm64: a locator missed"
-            echo "::endgroup::"
+            check "linux arm64" linux-arm64/usr/bin/discord-phoenix
           else
             echo "::notice::DISCORD_APPIMAGE_ARM64_URL is unset, linux arm64 skipped"
           fi
