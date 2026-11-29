@@ -185,7 +185,7 @@ pub(crate) unsafe fn hook_sret<F: Copy>(
    const { assert!(size_of::<F>() == size_of::<usize>()) };
    // SAFETY: forwarded from the caller.
    #[cfg(arm64_desktop)]
-   let hooked = unsafe { image.hook_sret_entry(target, detour) };
+   let hooked = unsafe { image.hook_sret_entry(target, detour, None) };
    // SAFETY: forwarded from the caller.
    #[cfg(not(arm64_desktop))]
    let hooked = unsafe { image.hook_entry(target, detour) };

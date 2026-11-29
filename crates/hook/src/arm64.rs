@@ -781,14 +781,16 @@ pub fn sret_caller(target: usize) -> Vec<u8> {
 ///
 /// The return slot moves from `x8` to the first argument and the arguments
 /// after it, as [`sret_caller`] passes them. The arm64 caller ignores `x0` on
-/// return.
+/// return. With `return_arg`, the caller's return address also arrives in
+/// that argument register, past the function's own arguments.
 #[must_use]
-pub fn sret_callee(detour: usize) -> Vec<u8> {
+pub fn sret_callee(detour: usize, return_arg: Option<u32>) -> Vec<u8> {
    let mut words = (1..8)
       .rev()
       .map(|reg| mov(reg, reg - 1))
       .collect::<Vec<u32>>();
    words.push(mov(0, 8));
+   words.extend(return_arg.map(|arg| mov(arg, 30)));
    let mut code = words
       .iter()
       .flat_map(|word| word.to_le_bytes())
@@ -923,7 +925,7 @@ mod tests {
          .expect("loads its target");
       assert_eq!(caller.len() % 8, 0);
       assert_eq!(&caller[ldr * 4 + 24..], 0x1234_5678_9ABCu64.to_le_bytes());
-      let entry = sret_callee(0x42);
+      let entry = sret_callee(0x42, None);
       assert_eq!(&entry[entry.len() - 8..], 0x42u64.to_le_bytes());
       assert_eq!(
          u32::from_le_bytes(entry[28..32].try_into().unwrap()),

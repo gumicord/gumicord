@@ -1308,14 +1308,20 @@ impl Image<'static> {
 
    /// Like [`Self::hook_entry`] for a function returning through `x8`:
    /// `detour` takes the return slot as its first argument, and so does the
-   /// returned original.
+   /// returned original. With `return_arg`, `detour` also gets the caller's
+   /// return address in that argument, as [`crate::arm64::sret_callee`] passes it.
    ///
    /// # Safety
    ///
    /// `detour` has the function's ABI with the return slot moved first, and
    /// `addr` starts a function.
    #[cfg(arm64_desktop)]
-   pub unsafe fn hook_sret_entry(&self, addr: usize, detour: usize) -> Result<usize, crate::Error> {
+   pub unsafe fn hook_sret_entry(
+      &self,
+      addr: usize,
+      detour: usize,
+      return_arg: Option<u32>,
+   ) -> Result<usize, crate::Error> {
       use crate::Hook as _;
 
       let no_memory = || {
@@ -1325,7 +1331,8 @@ impl Image<'static> {
             message: "no memory for the sret thunks".to_owned(),
          }
       };
-      let entry = sret_callee(detour).ok_or_else(no_memory)?;
+      let entry =
+         jit_copy(&crate::arm64::sret_callee(detour, return_arg)).ok_or_else(no_memory)?;
       let (target, entry) = self.hook_targets(addr, entry)?;
       // SAFETY: forwarded from the caller, `entry` moves `x8` first.
       let hook = unsafe { crate::Inline::attach(target, entry) }?;
@@ -1369,7 +1376,7 @@ pub const fn sret_caller(_target: usize) -> Option<usize> {
 #[cfg(arm64_desktop)]
 #[must_use]
 pub fn sret_callee(detour: usize) -> Option<usize> {
-   jit_copy(&crate::arm64::sret_callee(detour))
+   jit_copy(&crate::arm64::sret_callee(detour, None))
 }
 
 #[cfg(not(arm64_desktop))]

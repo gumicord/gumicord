@@ -1101,12 +1101,19 @@ pub fn message_context_menu(image: &Image<'_>) -> Found<MessageMenu> {
    let with_icon = most_common(icon_calls, 2).ok_or("MenuItem::with_icon not found")?;
 
    // `push` strides by the item size: `mov w9, #size; madd x0, len, x9, ptr`.
+   // Linux takes `w8` and schedules the slot load between the two.
    let push_stride = |func: usize| {
-      flattened(image, func).windows(2).find_map(pick!(
-         &[Insn::MovZ { rd: 9, imm, .. }, Insn::Other(word)]
-            if word & 0xFFE0_8000 == 0x9B00_0000 && (word >> 16) & 31 == 9
-               => usize::try_from(imm).ok()?
-      ))
+      let code = flattened(image, func);
+      code.iter().enumerate().find_map(|(at, &insn)| {
+         let Insn::MovZ { rd, imm, .. } = insn else {
+            return None;
+         };
+         let strides = code[at + 1..].iter().take(3).any(|&next| {
+            matches!(next, Insn::Other(word)
+               if word & 0xFFE0_8000 == 0x9B00_0000 && (word >> 16) & 31 == u32::from(rd))
+         });
+         strides.then(|| usize::try_from(imm).ok()).flatten()
+      })
    };
    let pushes = calls(&body).filter(|&target| push_stride(target).is_some());
    let vec_push = most_common(pushes, 3).ok_or("Vec<MenuItem>::push not found")?;
@@ -1141,13 +1148,16 @@ pub fn message_context_menu(image: &Image<'_>) -> Found<MessageMenu> {
    };
 
    // Each `MenuItem::new::<F>` reaches its core through
-   // `mov x3, x1; mov w1, #0; b core`.
+   // `mov x3, x1; mov w1, #0; b core`, which Linux spells `mov w1, wzr`.
    let mut cores = Vec::new();
    for ctor in sorted(calls(&body).collect::<Vec<_>>()) {
       let code = flattened(image, ctor);
       cores.extend(code.windows(3).filter_map(pick!(
-         &[Insn::MovReg { rd: 3, rm: 1, .. }, Insn::MovZ { rd: 1, imm: 0, .. }, Insn::Bl { target }]
-            => target
+         &[
+            Insn::MovReg { rd: 3, rm: 1, .. },
+            Insn::MovZ { rd: 1, imm: 0, .. } | Insn::MovReg { rd: 1, rm: 31, .. },
+            Insn::Bl { target },
+         ] => target
       )));
    }
    let read_core = |core: usize| -> Option<(usize, MenuLayout)> {
@@ -2909,108 +2919,264 @@ fn closure_reads_env_user(image: &Image<'_>, closure: usize, env_off: usize) -> 
    })
 }
 
-/// The DM list's row renderer, its name-box builder, and `Div::child::<AnyElement>`
-/// on macOS arm64.
+/// The DM list's row renderer, the call adding its name box, and that call's
+/// `Div::child::<AnyElement>` on arm64.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DmRow {
    pub func:          usize,
-   pub name_box:      usize,
+   /// The `bl` adding the name box's element to the row.
+   pub site:          usize,
    pub div_child_any: usize,
    pub props_some:    usize,
    pub props_user:    usize,
 }
 
-/// Locates [`DmRow`] on macOS arm64.
+/// The frame slot `reg` points at when `code[at]` runs: `add reg, sp|x29,
+/// #off` or `sub reg, x29, #off`.
+fn frame_slot(code: &[(usize, Insn)], at: usize, reg: Reg) -> Option<(Reg, isize)> {
+   for &(_, insn) in code[..at].iter().rev() {
+      match insn {
+         Insn::AddImm { rd, rn: base @ (29 | 31), imm } if rd == reg => {
+            return Some((base, isize::try_from(imm).ok()?));
+         },
+         Insn::Other(word)
+            if word & 0xFFC0_0000 == 0xD100_0000
+               && word & 31 == u32::from(reg)
+               && (word >> 5) & 31 == 29 =>
+         {
+            return Some((29, -isize::try_from((word >> 10) & 0xFFF).ok()?));
+         },
+         _ if overwrites(insn, reg) => return None,
+         _ => {},
+      }
+   }
+   None
+}
+
+/// The call at or after `from` whose return slot holds what `slot` holds at
+/// `code[at]`, directly or copied through `q` registers once.
+fn returned_into(
+   code: &[(usize, Insn)],
+   from: usize,
+   at: usize,
+   slot: (Reg, isize),
+   copied: bool,
+) -> Option<usize> {
+   for index in (from..at).rev() {
+      let insn = code[index].1;
+      if let Insn::Bl { .. } = insn
+         && frame_slot(code, index, 8) == Some(slot)
+      {
+         return Some(index);
+      }
+      let stored = match simd_q(insn) {
+         Some((false, rt, rn, offset)) => Some((rt, rn, offset)),
+         _ => simd_q_pair_store(insn).map(|(rn, offset)| (q_reg(insn), rn, offset)),
+      };
+      if let Some((rt, rn, offset)) = stored
+         && (rn, offset) == slot
+      {
+         if copied {
+            return None;
+         }
+         let (load, source) = code[from..index].iter().enumerate().rev().find_map(
+            |(back, &(_, earlier))| {
+               let (rt_in, rn, offset) = match simd_q(earlier) {
+                  Some((true, rt_in, rn, offset)) => (rt_in, rn, offset),
+                  _ => q_pair_load(earlier)?,
+               };
+               (rt_in == rt).then_some((from + back, (rn, offset)))
+            },
+         )?;
+         return returned_into(code, from, load, source, true);
+      }
+      if let Insn::Store { rn, offset, .. } = insn
+         && isize::try_from(offset).is_ok_and(|offset| (rn, offset) == slot)
+      {
+         return None;
+      }
+   }
+   None
+}
+
+const fn q_reg(insn: Insn) -> Reg {
+   match insn {
+      Insn::Other(word) => (word & 31) as Reg,
+      _ => 31,
+   }
+}
+
+/// `ldp q, q, [rn, #offset]`: `(rt, rn, offset)`.
+const fn q_pair_load(insn: Insn) -> Option<(Reg, Reg, isize)> {
+   let Insn::Other(word) = insn else {
+      return None;
+   };
+   if word & 0xFFC0_0000 != 0xAD40_0000 {
+      return None;
+   }
+   let imm = (((word >> 15) & 0x7F) << 25).cast_signed() >> 25;
+   Some(((word & 31) as Reg, ((word >> 5) & 31) as Reg, imm as isize * 16))
+}
+
+/// The frame slot `code` spills the entry `x1` to: `str x1, [sp, #off]` or
+/// `stur x1, [x29, #-off]`.
+fn spilled_x1(code: &[(usize, Insn)]) -> Option<(Reg, isize)> {
+   code.iter().take(48).find_map(|&(_, insn)| {
+      match insn {
+         Insn::Store { rt: 1, rn: 31, offset, size: 8 } => Some((31, isize::try_from(offset).ok()?)),
+         Insn::Other(word) if word & 0xFFE0_0C1F == 0xF800_0001 && (word >> 5) & 31 == 29 => {
+            Some((29, ((((word >> 12) & 0x1FF) << 23).cast_signed() >> 23) as isize))
+         },
+         _ => None,
+      }
+   })
+}
+
+/// Whether `load` reads the frame slot `slot` into `reg`.
+fn reloads(load: Insn, slot: (Reg, isize), reg: Reg) -> bool {
+   match load {
+      Insn::Load { rt, rn, offset, size: 8 } => {
+         rt == reg && Some((rn, isize::try_from(offset).unwrap_or(-1))) == Some(slot)
+      },
+      Insn::Other(word) if word & 0xFFE0_0C00 == 0xF840_0000 => {
+         let offset = ((((word >> 12) & 0x1FF) << 23).cast_signed() >> 23) as isize;
+         word & 31 == u32::from(reg) && (((word >> 5) & 31) as Reg, offset) == slot
+      },
+      _ => false,
+   }
+}
+
+/// Whether `reg`, loaded at `code[at]`, is later tested as an `Option` tag,
+/// directly or after a spill to the stack.
+fn tested_tag(code: &[(usize, Insn)], at: usize, reg: Reg) -> bool {
+   let tested_within = |from: usize, reg: Reg| {
+      for &(_, insn) in code.iter().skip(from).take(4) {
+         if matches!(insn, Insn::Tbz { rt, bit: 0, .. } | Insn::Cbz { rt, .. } if rt == reg) {
+            return true;
+         }
+         if overwrites(insn, reg) {
+            return false;
+         }
+      }
+      false
+   };
+   if tested_within(at + 1, reg) {
+      return true;
+   }
+   let spill = code.iter().skip(at + 1).take(8).find_map(|&(_, insn)| {
+      match (insn, pair(insn)) {
+         (Insn::Store { rt, rn: 31, offset, size: 8 }, _) if rt == reg => Some(offset),
+         (_, Some((false, rt, _, 31, offset))) if rt == reg => usize::try_from(offset).ok(),
+         (_, Some((false, _, rt2, 31, offset))) if rt2 == reg => usize::try_from(offset + 8).ok(),
+         _ => None,
+      }
+   });
+   let Some(spill) = spill else {
+      return false;
+   };
+   code.iter().enumerate().skip(at + 1).any(|(index, &(_, insn))| {
+      matches!(insn, Insn::Load { rt, rn: 31, offset, size: 8 }
+         if offset == spill && tested_within(index + 1, rt))
+   })
+}
+
+/// The recipient's `Option<UserId>` in the row's props, `(some, user)`: the
+/// pair loaded from the props pointer the row takes in `x1`, whose first word
+/// the row tests as the tag.
+fn dm_props(code: &[(usize, Insn)]) -> Option<(usize, usize)> {
+   let spill = spilled_x1(code)?;
+   code.iter().enumerate().find_map(|(at, &(_, insn))| {
+      let (true, some, _, rn, offset) = pair(insn)? else {
+         return None;
+      };
+      let reloaded = code[at.saturating_sub(4)..at]
+         .iter()
+         .rev()
+         .find_map(|&(_, earlier)| {
+            if reloads(earlier, spill, rn) {
+               Some(true)
+            } else {
+               overwrites(earlier, rn).then_some(false)
+            }
+         })
+         .unwrap_or(false);
+      if !reloaded || !tested_tag(code, at, some) {
+         return None;
+      }
+      let offset = usize::try_from(offset).ok()?;
+      Some((offset, offset + 8))
+   })
+}
+
+/// Locates [`DmRow`] on arm64.
+///
+/// macOS calls the name box (`dm-name-bounds`) from the row (`dm-status`);
+/// Linux inlines it, so its element is the one returned after the id loads.
 pub fn dm_row(image: &Image<'_>) -> Found<DmRow> {
    let box_anchors = image.find_bytes(b"dm-name-bounds");
    let name_box = one("DM name box", &loaders(image, &box_anchors))?;
-   let func = one("DM row", &loaders(image, &[name_box]))?;
-
-   let (_, row_code) = arm64::function(image, func).ok_or("DM row unreadable")?;
-   let (_, box_code) = arm64::function(image, name_box).ok_or("DM name box unreadable")?;
    let status_anchors = image.find_bytes(b"dm-status");
-   let status_at = refs_to(image, &status_anchors)
-      .into_iter()
-      .find_map(|(site, _)| row_code.iter().position(|&(pc, _)| pc == site))
-      .ok_or("DM row does not load dm-status")?;
-
-   let user_slot = row_code[status_at..row_code.len().min(status_at + 10)]
-      .iter()
-      .find_map(pick!(&(_, Insn::Load { rn: 31, offset, size: 8, .. }) => offset))
-      .ok_or("DM recipient user slot not found")?;
-
-   let (props_some, props_user) = row_code
-      .windows(2)
-      .find_map(|w| {
-         let (true, a, b, props_reg, base_off) = pair(w[0].1)? else {
-            return None;
-         };
-         let (false, s1, s2, 31, sp_off) = pair(w[1].1)? else {
-            return None;
-         };
-         if props_reg == 31 || base_off < 0 || sp_off < 0 {
-            return None;
-         }
-         let base_off = usize::try_from(base_off).ok()?;
-         let sp_off = usize::try_from(sp_off).ok()?;
-         if sp_off == user_slot && s1 == b && s2 == a {
-            Some((base_off, base_off + 8))
-         } else if sp_off == user_slot && s1 == a && s2 == b {
-            Some((base_off + 8, base_off))
-         } else {
-            None
-         }
-      })
-      .ok_or("DM props Option<UserId> layout not decoded")?;
-
-   let box_callees: std::collections::HashSet<usize> = box_code
-      .iter()
-      .filter_map(pick!(&(_, Insn::Bl { target }) => target))
-      .collect();
-   let call_at = row_code
-      .iter()
-      .position(|&(_, insn)| insn == Insn::Bl { target: name_box })
-      .ok_or("DM name box call not found")?;
-   let div_child_cands = sorted(
-      row_code[call_at + 1..(call_at + 40).min(row_code.len())]
+   let loads_status = |func: usize| {
+      refs_to(image, &status_anchors)
          .iter()
-         .filter_map(|&(_, insn)| {
-            let Insn::Bl { target } = insn else {
-               return None;
-            };
-            if !box_callees.contains(&target) {
-               return None;
-            }
-            let (_, body) = arm64::function(image, target)?;
-            let saves_x0 = body.iter().take(10).any(|&(_, i)| {
-               matches!(
-                  i,
-                  Insn::MovReg {
-                     rm: 0,
-                     wide: true,
-                     ..
-                  }
-               )
-            });
-            let saves_x8 = body.iter().take(10).any(|&(_, i)| {
-               matches!(
-                  i,
-                  Insn::MovReg {
-                     rm: 8,
-                     wide: true,
-                     ..
-                  }
-               )
-            });
-            (body.len() <= 64 && saves_x0 && saves_x8).then_some(target)
-         })
-         .collect(),
-   );
-   let div_child_any = one("DM Div::child<AnyElement>", &div_child_cands)?;
+         .any(|&(site, _)| image.function_containing(site) == Some(func))
+   };
+   let box_code = flattened_at(image, name_box);
+   let caller_code;
+   let (func, row_code, anchor) = if loads_status(name_box) {
+      let anchor = refs_to(image, &box_anchors)
+         .iter()
+         .find_map(|&(site, _)| box_code.iter().position(|&(pc, _)| pc == site))
+         .ok_or("DM name box load not found")?;
+      (name_box, &box_code[..], anchor)
+   } else {
+      let func = one("DM row", &loaders(image, &[name_box]))?;
+      caller_code = flattened_at(image, func);
+      let anchor = caller_code
+         .iter()
+         .position(|&(_, insn)| insn == Insn::Bl { target: name_box })
+         .ok_or("DM name box call not found")?;
+      (func, &caller_code[..], anchor)
+   };
+   if !loads_status(func) {
+      return Err("DM row does not load dm-status".to_owned());
+   }
+
+   let (props_some, props_user) =
+      dm_props(row_code).ok_or("DM props Option<UserId> layout not decoded")?;
+
+   // `Div::child::<AnyElement>` keeps `x0` and `x8`, converts the child, and
+   // the name box adds its own children with it.
+   let is_child = |target: usize| {
+      arm64::function(image, target).is_some_and(|(_, body)| {
+         let head = || body.iter().take(10);
+         body.len() <= 64
+            && head().any(|&(_, insn)| matches!(insn, Insn::MovReg { rm: 0, wide: true, .. }))
+            && head().any(|&(_, insn)| matches!(insn, Insn::MovReg { rm: 8, wide: true, .. }))
+      })
+   };
+   let in_box = |target: usize, end: usize| {
+      let inner = if func == name_box { &box_code[anchor..end] } else { &box_code[..] };
+      inner.iter().any(|&(_, insn)| insn == Insn::Bl { target })
+   };
+   let (site, div_child_any) = row_code
+      .iter()
+      .enumerate()
+      .skip(anchor + 1)
+      .take(400)
+      .find_map(|(at, &(pc, insn))| {
+         let Insn::Bl { target } = insn else {
+            return None;
+         };
+         let slot = frame_slot(row_code, at, 1)?;
+         returned_into(row_code, anchor, at, slot, false)?;
+         (is_child(target) && in_box(target, at)).then_some((pc, target))
+      })
+      .ok_or("DM name child call not found")?;
 
    Ok(DmRow {
       func,
-      name_box,
+      site,
       div_child_any,
       props_some,
       props_user,
