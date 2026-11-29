@@ -3,8 +3,8 @@ name: check
 # builds, so an update that breaks one shows up here before users hit it.
 # Android builds are the tracker's latest alpha, the channel Phoenix ships on.
 # Desktop Phoenix sits behind Discord's tester access, so it is checked only when
-# the DISCORD_EXE_URL and DISCORD_APPIMAGE_URL repository variables point at
-# copies of its Discord.exe and Linux AppImage.
+# the DISCORD_EXE_URL, DISCORD_APPIMAGE_URL and DISCORD_APPIMAGE_ARM64_URL
+# repository variables point at copies of its Discord.exe and Linux AppImages.
 on:
   pull_request:
     paths: ['crates/hook/**', 'crates/sigs/**', 'crates/sigscan/**', 'crates/loader/**', 'Cargo.*', 'flake.*', '.github/workflows/check.yml']
@@ -29,12 +29,21 @@ jobs:
         env:
           DESKTOP: ${{ vars.DISCORD_EXE_URL }}
           LINUX: ${{ vars.DISCORD_APPIMAGE_URL }}
+          LINUX_ARM64: ${{ vars.DISCORD_APPIMAGE_ARM64_URL }}
         run: |
           missed=0
           check() {
             echo "::group::$1"
             target/release/sigscan "$2" check || { missed=1; echo "::error::$1: a locator missed"; }
             echo "::endgroup::"
+          }
+          appimage() {
+            curl -fsSL "$1" -o "$2.AppImage"
+            local shoff ent num
+            shoff=$(od -An -t u8 -j 40 -N 8 "$2.AppImage")
+            ent=$(od -An -t u2 -j 58 -N 2 "$2.AppImage")
+            num=$(od -An -t u2 -j 60 -N 2 "$2.AppImage")
+            nix shell nixpkgs#squashfsTools --command unsquashfs -q -n -o $((shoff + ent * num)) -d "$2" "$2.AppImage" usr/bin/discord-phoenix
           }
           alpha=$(curl -fsS "$TRACKER/index" | jq -r .latest.alpha)
           for abi in arm64_v8a armeabi_v7a; do
@@ -49,12 +58,18 @@ jobs:
             echo "::notice::DISCORD_EXE_URL is unset, windows skipped"
           fi
           if [ -n "$LINUX" ]; then
-            curl -fsSL "$LINUX" -o discord.AppImage
-            chmod +x discord.AppImage
-            ./discord.AppImage --appimage-extract usr/bin/discord-phoenix > /dev/null
-            check linux squashfs-root/usr/bin/discord-phoenix
+            appimage "$LINUX" linux
+            check linux linux/usr/bin/discord-phoenix
           else
             echo "::notice::DISCORD_APPIMAGE_URL is unset, linux skipped"
+          fi
+          if [ -n "$LINUX_ARM64" ]; then
+            appimage "$LINUX_ARM64" linux-arm64
+            echo "::group::linux arm64"
+            target/release/sigscan linux-arm64/usr/bin/discord-phoenix check || echo "::warning::linux arm64: a locator missed"
+            echo "::endgroup::"
+          else
+            echo "::notice::DISCORD_APPIMAGE_ARM64_URL is unset, linux arm64 skipped"
           fi
           exit $missed
   # The macOS loader opens Desktop Phoenix's access gate by rewriting signed
