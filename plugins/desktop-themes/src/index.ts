@@ -45,6 +45,20 @@ if (!themes?.supported()) {
       default: "off",
       onChange: (value) => apply(value),
     },
+    wallpaper: {
+      type: "text",
+      title: "Wallpaper",
+      description: "An image path or https URL drawn behind the app. Empty clears it.",
+      default: "",
+      onChange: (value) => {
+        try {
+          if (value.trim()) themes.setWallpaper(value.trim());
+          else themes.clearWallpaper();
+        } catch (err) {
+          phoenix.log.warn(desktop-themes: ${err});
+        }
+      },
+    },
     openThemesDir: {
       type: "button",
       title: "Open themes folder",
@@ -53,4 +67,5 @@ if (!themes?.supported()) {
   });
 
   apply(settings.theme);
+  if (settings.wallpaper?.trim()) themes.setWallpaper(settings.wallpaper.trim());
 }

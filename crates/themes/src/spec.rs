@@ -26,7 +26,10 @@ pub struct ThemeSpec {
    pub dark:         BTreeMap<String, String>,
    pub light:        BTreeMap<String, String>,
    pub radius_scale: Option<f32>,
+   /// A wallpaper image path or data: URL, drawn behind the app.
+   pub wallpaper:    Option<String>,
 }
+
 
 /// Fully resolved token table and controls for a concrete [`ThemeMode`].
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +38,7 @@ pub struct ResolvedPalette {
    pub tokens:       BTreeMap<String, Color>,
    pub radius_scale: Option<f32>,
 }
+
 
 impl ResolvedPalette {
    #[must_use]
@@ -66,6 +70,7 @@ impl ThemeSpec {
          dark: parsed.dark,
          light: parsed.light,
          radius_scale,
+         wallpaper: None,
       }
    }
 
@@ -115,6 +120,9 @@ impl ThemeSpec {
       if overlay.radius_scale.is_some() {
          out.radius_scale = overlay.radius_scale;
       }
+      if overlay.wallpaper.is_some() {
+         out.wallpaper.clone_from(&overlay.wallpaper);
+      }
       out
    }
 
@@ -143,6 +151,8 @@ impl ThemeSpec {
    /// Whether this theme produces any active override in dark or light mode.
    #[must_use]
    pub fn is_active(&self) -> bool {
-      self.resolve(ThemeMode::Dark).is_active() || self.resolve(ThemeMode::Light).is_active()
+      self.wallpaper.is_some()
+         || self.resolve(ThemeMode::Dark).is_active()
+         || self.resolve(ThemeMode::Light).is_active()
    }
 }

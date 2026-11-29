@@ -127,6 +127,22 @@ pub fn object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<Object<'js>
          std::thread::spawn(move || gpui_theme::open_dir(&dir));
       })?,
    )?;
+   themes.set(
+      "wallpaper",
+      Function::new(ctx.clone(), crate::mana_theme::wallpaper)?,
+   )?;
+   themes.set(
+      "setWallpaper",
+      Function::new(ctx.clone(), |value: String| {
+         crate::mana_theme::set_wallpaper(Some(value)).is_ok()
+      })?,
+   )?;
+   themes.set(
+      "clearWallpaper",
+      Function::new(ctx.clone(), || {
+         crate::mana_theme::set_wallpaper(None).is_ok()
+      })?,
+   )?;
    Ok(themes)
 }
 

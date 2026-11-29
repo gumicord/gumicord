@@ -40,6 +40,8 @@ pub struct ThemeManifest {
    pub light_tokens: BTreeMap<String, String>,
    #[serde(default, skip_serializing_if = "Option::is_none")]
    pub radius_scale: Option<f32>,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub wallpaper: Option<String>,
 }
 
 fn normalize_map(input: BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -72,6 +74,7 @@ impl From<ThemeManifest> for ThemeSpec {
          dark:         normalize_map(manifest.dark_tokens),
          light:        normalize_map(manifest.light_tokens),
          radius_scale: manifest.radius_scale.filter(|v| (0.0..=2.5).contains(v)),
+         wallpaper:    manifest.wallpaper.filter(|w| !w.trim().is_empty()),
       }
    }
 }

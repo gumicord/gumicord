@@ -26,6 +26,8 @@ pub struct ThemeConfig {
    pub active:    Option<String>,
    #[serde(default, skip_serializing_if = "String::is_empty")]
    pub quick_css: String,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub wallpaper: Option<String>,
 }
 
 /// One installed `.theme.css` or `.theme.json` file discovered in `themes/`.

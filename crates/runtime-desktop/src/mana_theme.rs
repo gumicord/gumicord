@@ -272,6 +272,9 @@ impl Default for ThemeState {
 
 static STATE: LazyLock<Mutex<ThemeState>> = LazyLock::new(Mutex::default);
 
+/// The active wallpaper image path or data: URL, drawn behind the app.
+static WALLPAPER: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+
 /// Typed JSON payload returned by `/themes/tokens`.
 #[derive(Serialize)]
 pub struct DebugTokens {
@@ -664,6 +667,7 @@ pub fn load_persisted(home: &Path) {
       );
    }
    let active_file = config.active.clone();
+   let wallpaper = config.wallpaper.clone();
    let (gen_id, should_flush) = {
       let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
       let gen_id = commit_generation(&mut state);
@@ -674,6 +678,7 @@ pub fn load_persisted(home: &Path) {
       state.active_spec = cached;
       (gen_id, state.base.is_some())
    };
+   *WALLPAPER.lock().unwrap_or_else(PoisonError::into_inner) = wallpaper;
    let watch = active_file
       .as_deref()
       .and_then(|file| make_watch(themes_dir, file, true, gen_id, initial_stamp));
@@ -847,6 +852,35 @@ pub fn quick_css() -> String {
       .config
       .quick_css
       .clone()
+}
+
+/// The active wallpaper image path or `data:` URL, or `None`.
+#[must_use]
+pub fn wallpaper() -> Option<String> {
+   WALLPAPER
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .clone()
+}
+
+/// Sets the wallpaper image path or `data:` URL, persists it in `themes.json`,
+/// and repaints. `None` clears it.
+pub fn set_wallpaper(value: Option<String>) -> Result<(), String> {
+   let save = {
+      let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+      let Some(home) = state.home.clone() else {
+         return Err("gumicord home directory is not initialized".to_owned());
+      };
+      state.config.wallpaper.clone_from(&value);
+      (home.join("themes.json"), state.config.clone())
+   };
+   *WALLPAPER.lock().unwrap_or_else(PoisonError::into_inner) = value;
+   if let Err(err) = save_config(&save.0, &save.1) {
+      log::warn!("mana theme: saving themes.json: {err}");
+      return Err(format!("saving themes.json: {err}"));
+   }
+   crate::modal::force_redraw();
+   Ok(())
 }
 
 /// Immediately reloads the currently watched theme file from disk.
