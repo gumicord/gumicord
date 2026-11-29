@@ -2436,6 +2436,16 @@ fn div_with_id(msym: &ModalSymbols, mut div: RawDiv, id: &str) -> RawDiv {
    out
 }
 
+/// Gives `div` an element id through `Div::id`, which GPUI needs to keep a
+/// scroll offset and to send it the mouse wheel. Returns it unchanged when
+/// the modal symbols never resolved, which leaves it unscrollable.
+pub fn scrollable_div(div: RawDiv, id: &str) -> RawDiv {
+   match MODAL_SYM.get() {
+      Some(sym) => div_with_id(sym, div, id),
+      None => div,
+   }
+}
+
 fn make_modal_button(
    id: &str,
    label: &str,

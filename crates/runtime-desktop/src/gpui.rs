@@ -834,14 +834,16 @@ impl Style {
       }
    }
 
-   /// `Position::Absolute` with an inset and width, so the element overlays
-   /// instead of taking part in the flow (a dropdown that does not grow the
-   /// page). `top`/`left` are from the containing block, `width` its width.
-   pub fn position_absolute(&self, top: f32, left: f32, width: f32) {
+   /// `Position::Absolute` with its bottom edge on the parent's top edge and
+   /// its width the parent's, so the element overlays instead of taking part
+   /// in the flow (a dropdown that does not grow the page) and needs no
+   /// coordinates: it sits right above its trigger row.
+   pub fn position_absolute_above(&self, height: f32) {
       self.set(self.at.position, 1);
-      self.length(self.at.inset[0], gpui_px(top));
-      self.length(self.at.inset[3], gpui_px(left));
-      self.length(self.at.size[0], gpui_px(width));
+      self.length(self.at.inset[2], fraction(1.0));
+      self.length(self.at.inset[3], gpui_px(0.0));
+      self.length(self.at.size[0], fraction(1.0));
+      self.length(self.at.size[1], gpui_px(height));
    }
 }
 
@@ -929,18 +931,29 @@ impl Builder {
       d
    }
 
-   /// A dropdown menu below its trigger: opaque, rounded, in the flow so it
-   /// always appears at the trigger and the settings page scrolls it.
-   fn popup_menu(&self) -> RawDiv {
+   /// A dropdown menu anchored above its trigger row: absolutely positioned,
+   /// opaque, capped in height and wheel-scrollable. It paints over the cards
+   /// above it and adds no height, so the page does not grow while it is open.
+   fn popup_menu(&self, height_px: f32) -> RawDiv {
+      const SCROLL: u8 = 3;
       let mut d = self.v_stack(4.0);
       self.style_div(&mut d, |s| {
-         s.solid_background([0.58, 0.06, 0.18, 1.0]);
+         let surface = crate::mana_theme::color_to_hsla(
+            crate::mana_theme::gumicord_palette().bg_surface,
+            None,
+         );
+         s.solid_background(surface);
          s.lengths(&s.at.border_widths, gpui_px(1.0));
          s.lengths(&s.at.corner_radii, gpui_px(6.0));
          s.lengths(&s.at.padding, gpui_px(6.0));
          s.hsla(s.at.border_color, [0.62, 0.05, 0.55, 0.30]);
+         s.position_absolute_above(height_px);
+         s.set(s.at.overflow_x, SCROLL);
+         s.set(s.at.overflow_y, SCROLL);
       });
-      d
+      // GPUI keeps a div's scroll offset and sends it the wheel only when it
+      // has an element id, so the overflow above does nothing without one.
+      crate::modal::scrollable_div(d, "gumicord-font-menu")
    }
 
    /// Compact tinted tag matching Mana's 6px button geometry for non-confirmed
@@ -2727,27 +2740,11 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
          b.text_block("Appearance", "Choose the UI font from installed fonts."),
       );
       font_card = b.push_div(font_card, b.divider());
-      let trigger = if show_fonts { "Close ▴" } else { "System font ▾" };
+      let trigger = if show_fonts { "Close ▾" } else { "System font ▴" };
       let mut group = b.v_stack(0.0);
-      group = b.push_div(
-         group,
-         b.action_row(
-            "gumicord-font-system",
-            "System font",
-            "Pick an installed font. Applies immediately.",
-            trigger,
-            if show_fonts {
-               BtnVariant::Primary
-            } else {
-               BtnVariant::Secondary
-            },
-            BtnSize::Small,
-            Action::ToggleSystemFonts,
-         ),
-      );
       if show_fonts {
          let families = crate::gpui_font::families();
-         let mut menu = b.popup_menu();
+         let mut menu = b.popup_menu(260.0);
          menu = b.push_button(
             menu,
             "gumicord-font-opt-system",
@@ -2766,8 +2763,26 @@ fn render_general_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
                Action::UseSystemFont(family.clone()),
             );
          }
+         // Ahead of the trigger, so a frame that ignores the absolute position
+         // still draws the menu above it instead of under the next card.
          group = b.push_div(group, menu);
       }
+      group = b.push_div(
+         group,
+         b.action_row(
+            "gumicord-font-system",
+            "System font",
+            "Pick an installed font. Applies immediately.",
+            trigger,
+            if show_fonts {
+               BtnVariant::Primary
+            } else {
+               BtnVariant::Secondary
+            },
+            BtnSize::Small,
+            Action::ToggleSystemFonts,
+         ),
+      );
       font_card = b.push_div(font_card, group);
       font_card = b.push_div(font_card, b.divider());
       font_card = b.push_div(
