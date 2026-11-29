@@ -22,7 +22,7 @@ const FIELD: Range<isize> = 0x100..0x2000;
 const ARG_REACH: usize = 32;
 
 /// `MessageRow::render`, and both paths from its row to the message id.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MessageRow {
    pub func:       usize,
    /// `row + id` holds the row's own copy of the id.
@@ -54,7 +54,9 @@ pub fn message_row(ix: &Index<'_>) -> Found<MessageRow> {
 
    let (mut row, mut message) = (None, None);
    for helper in helpers.iter() {
-      let steps = helper.steps();
+      // Flattened: arm64 ELF builds form the field address inside outlined
+      // stubs.
+      let steps = helper.flat_steps();
       let id = formatted(ix, &steps, &templates)
          .ok_or_else(|| format!("message-content helper {helper:?} formats no field"))?;
       match (rc_deref(ix, &steps), row) {
@@ -120,10 +122,11 @@ fn formatted(ix: &Index<'_>, steps: &[Step], templates: &[usize]) -> Option<usiz
 }
 
 /// `(rc, value)` from a head that loads `row.rc` and takes `value` past the
-/// pointer within three instructions.
+/// pointer within six instructions (arm64 ELF builds put an outlined stub's
+/// register moves in between).
 fn rc_deref(ix: &Index<'_>, steps: &[Step]) -> Option<(usize, usize)> {
    const HEAD: usize = 64;
-   const NEXT: usize = 3;
+   const NEXT: usize = 6;
    let frame = frame(ix, steps);
    let head = &steps[..steps.len().min(HEAD)];
    head.iter().enumerate().find_map(|(at, step)| {
@@ -139,23 +142,37 @@ fn rc_deref(ix: &Index<'_>, steps: &[Step]) -> Option<(usize, usize)> {
       if frame.contains(&base) || !FIELD.contains(&rc) {
          return None;
       }
-      let value = head[at + 1..head.len().min(at + 1 + NEXT)]
+      // macOS inlines a thunk that loads `[[x0] + rc]`, a field of another
+      // object than the row.
+      let chased = head[..at]
          .iter()
-         .find_map(|next| {
-            match next.op {
-               Op::Offset { base, offset, .. } if base == reg && (1..0x40).contains(&offset) => {
-                  Some(offset)
-               },
-               _ => None,
-            }
-         })?;
+         .rev()
+         .find(|prev| prev.writes & (1 << base) != 0)
+         .is_some_and(|prev| matches!(prev.op, Op::Load { .. }));
+      if chased {
+         return None;
+      }
+      // Up to the first step that writes `reg` or calls out.
+      let mut value = None;
+      for next in &head[at + 1..head.len().min(at + 1 + NEXT)] {
+         match next.op {
+            Op::Offset { base, offset, .. } if base == reg && (1..0x40).contains(&offset) => {
+               value = Some(offset);
+               break;
+            },
+            Op::Call(_) | Op::Jump(_) | Op::Ret => break,
+            _ if next.writes & (1 << reg) != 0 => break,
+            _ => {},
+         }
+      }
+      let value = value?;
       Some((usize::try_from(rc).ok()?, usize::try_from(value).ok()?))
    })
 }
 
 /// `build_message_body(&MessageViewData, &mut config, ..)`, and where the
 /// message keeps its id and the config its text colors.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MessageBody {
    pub func:       usize,
    pub message_id: usize,
@@ -163,7 +180,7 @@ pub struct MessageBody {
 }
 
 /// Where the body builder reads its text colors from the config.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BodyColors {
    /// `&config.row_colors`, a block of `u32` colors.
    Block(usize),

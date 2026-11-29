@@ -47,7 +47,7 @@ struct Bucket {
 
 /// Locates `to_value` and the drop glue from `prepare`.
 pub fn install(image: &Image<'static>) {
-   match desktop::message_json(image) {
+   match crate::located::get("desktop::message_json", || desktop::message_json(image)) {
       Ok(found) => {
          // SAFETY: shape-checked by `sigs`; both take their pointers in the
          // first argument registers, as the C ABI passes them.
@@ -268,7 +268,7 @@ pub mod writer {
    static WRITER: OnceLock<(SerializeFn, DeallocFn, usize)> = OnceLock::new();
 
    /// Locates the writer using the warm arm64 reference index during startup.
-   #[cfg(target_os = "macos")]
+   #[cfg(arm64_desktop)]
    pub fn install(image: &phoenix_hook::image::Image<'_>) {
       match phoenix_sigs::macos::message_writer(image) {
          Ok(found) => {

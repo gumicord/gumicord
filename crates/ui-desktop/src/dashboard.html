@@ -7,23 +7,29 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23f59e0b'/><circle cx='16' cy='16' r='5' fill='%23fff3b0'/></svg>" />
 <style>
   :root {
-    --bg: #17181b;
-    --bar: #1e1f23;
-    --row-line: #24262b;
-    --hover: #212328;
-    --border: #2e3036;
-    --text: #e3e5e8;
-    --muted: #80848e;
-    --faint: #5c6069;
-    --accent: #f5a524;
-    --info: #6aa9ff;
-    --warn: #e8b339;
-    --warn-bg: #2a2416;
-    --error: #ff6b6b;
-    --error-bg: #2c1a1c;
-    --ok: #3ccf7a;
-    --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color-scheme: dark;
+    --bg: #111214;
+    --panel: #16171a;
+    --raised: #1c1d21;
+    --bar: #141518;
+    --line: #232429;
+    --line-strong: #2d2f35;
+    --hover: #1d1f24;
+    --select: #23252b;
+    --text: #e6e7ea;
+    --soft: #b8bcc4;
+    --muted: #868b95;
+    --faint: #5b5f68;
+    --accent: #f2a33a;
+    --accent-soft: #f2a33a1f;
+    --blue: #7cb0ff;
+    --green: #5ccf8f;
+    --amber: #e9b649;
+    --orange: #ff9f5a;
+    --red: #ff7b7b;
+    --violet: #c79bff;
+    --mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -34,125 +40,381 @@
     background: var(--bg);
     color: var(--text);
     font: 13px/1.45 var(--sans);
+    -webkit-font-smoothing: antialiased;
   }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #2a2c32; border: 2px solid var(--bg); border-radius: 6px; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+
   header {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
+    gap: 14px;
+    height: 44px;
+    padding: 0 14px;
     background: var(--bar);
-    border-bottom: 1px solid var(--border);
-    flex-wrap: wrap;
+    border-bottom: 1px solid var(--line);
   }
-  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-right: 6px; }
-  .brand i { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px #f5a52426; }
-  .status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
-  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-  .status.off::before { background: var(--error); }
+  .brand { font-weight: 600; letter-spacing: 0.01em; }
+  .status { color: var(--faint); font-size: 12px; }
+  .status.off { color: var(--red); }
   .spacer { flex: 1; }
-  .levels { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-  .levels button { border: 0; border-radius: 0; background: transparent; padding: 4px 10px; }
-  .levels button + button { border-left: 1px solid var(--border); }
-  .levels button[aria-pressed="true"] { background: #2b2d33; color: var(--text); }
+
+  /* Segmented controls: the panel tabs, log levels and detail tabs. */
+  .levels { display: flex; padding: 2px; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; }
+  .levels button { border: 0; border-radius: 5px; background: transparent; padding: 3px 10px; color: var(--muted); }
+  .levels button[aria-pressed="true"] { background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--line-strong); }
+  #tabs button { padding: 4px 14px; font-weight: 500; }
+
   button {
     font: inherit;
     font-size: 12px;
-    color: var(--muted);
-    background: transparent;
-    border: 1px solid var(--border);
+    color: var(--soft);
+    background: var(--raised);
+    border: 1px solid var(--line-strong);
     border-radius: 6px;
     padding: 4px 10px;
     cursor: pointer;
   }
-  button:hover { color: var(--text); background: var(--hover); }
-  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button:hover { color: var(--text); border-color: #3a3c43; }
+  button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  button.ghost:hover { background: var(--hover); color: var(--text); }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   input[type="search"] {
     font: inherit;
     font-size: 12px;
-    width: 200px;
+    width: 220px;
     color: var(--text);
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: 6px;
-    padding: 4px 8px;
+    padding: 4px 9px;
   }
-  label.follow { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; cursor: pointer; }
-  #console {
-    flex: 1;
-    overflow-y: auto;
-    font: 12px/1.5 var(--mono);
-  }
+  input[type="search"]::placeholder { color: var(--faint); }
+  label.follow { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; cursor: pointer; user-select: none; }
+  label.follow input { accent-color: var(--accent); margin: 0; }
+  .tools { display: flex; align-items: center; gap: 10px; }
+  .hidden { display: none !important; }
+
+  /* Console */
+  #console { flex: 1; overflow-y: auto; font: 12px/1.6 var(--mono); padding: 4px 0; }
   .row {
     display: grid;
-    grid-template-columns: 92px 1fr;
+    grid-template-columns: 84px 58px 1fr;
     gap: 10px;
-    padding: 2px 12px;
-    border-bottom: 1px solid var(--row-line);
+    padding: 3px 14px 3px 11px;
+    border-left: 3px solid transparent;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
   .row:hover { background: var(--hover); }
   .row .time { color: var(--faint); }
-  .row.warn { background: var(--warn-bg); color: var(--warn); }
-  .row.error { background: var(--error-bg); color: var(--error); }
+  .row .lvl { font: 600 10px/20px var(--sans); letter-spacing: 0.06em; color: var(--faint); }
+  .row .chip {
+    display: inline-block;
+    margin-right: 8px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font: 500 11px/18px var(--sans);
+    color: var(--soft);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  .row.info .lvl { color: var(--blue); }
   .row.debug, .row.trace { color: var(--muted); }
-  .row .lvl { font-weight: 600; margin-right: 6px; }
-  .row.info .lvl { color: var(--info); }
-  .row.input { color: var(--text); }
-  .row.result { color: #b9c0cc; }
-  .row.result.failed { color: var(--error); background: var(--error-bg); }
+  .row.warn { border-left-color: var(--amber); background: #e9b6490d; color: #f0d08a; }
+  .row.warn .lvl { color: var(--amber); }
+  .row.error { border-left-color: var(--red); background: #ff7b7b0d; color: #ffb3b3; }
+  .row.error .lvl { color: var(--red); }
+  .row.input { color: var(--text); border-left-color: var(--accent); background: var(--accent-soft); }
+  .row.input .lvl, .row.result .lvl { color: var(--accent); }
+  .row.result { color: var(--soft); }
+  .row.result.failed { color: #ffb3b3; border-left-color: var(--red); background: #ff7b7b0d; }
   .row.note { color: var(--faint); font-style: italic; }
-  .hidden { display: none !important; }
+
   footer {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: 10px;
+    padding: 9px 14px;
     background: var(--bar);
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
   }
-  footer span { color: var(--accent); font: 600 13px/1.5 var(--mono); padding-top: 3px; }
+  footer span { color: var(--accent); font: 600 13px/1.5 var(--mono); padding-top: 2px; }
   #prompt {
     flex: 1;
     resize: none;
-    min-height: 26px;
+    min-height: 24px;
     max-height: 40vh;
     color: var(--text);
     background: transparent;
     border: 0;
-    padding: 3px 0;
-    font: 12px/1.5 var(--mono);
+    padding: 2px 0;
+    font: 12px/1.6 var(--mono);
   }
+  #prompt::placeholder { color: var(--faint); }
   #prompt:focus-visible { outline: none; }
-  footer small { color: var(--faint); font-size: 11px; padding-top: 5px; white-space: nowrap; }
-  @media (max-width: 640px) {
-    input[type="search"] { width: 120px; }
+  footer small { color: var(--faint); font-size: 11px; padding-top: 4px; white-space: nowrap; }
+  kbd { font: 10px/1 var(--mono); padding: 2px 4px; border-radius: 3px; background: var(--raised); box-shadow: inset 0 -1px 0 var(--line-strong); }
+
+  /* Network */
+  #network { flex: 1; display: flex; min-height: 0; }
+  #requests { flex: 1; min-width: 0; overflow: auto; }
+  #requests table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.5 var(--mono); }
+  #requests th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bar);
+    color: var(--faint);
+    font: 600 10px/1.5 var(--sans);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    text-align: left;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  #requests td { padding: 5px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #requests tbody tr { cursor: default; }
+  #requests tbody tr:hover { background: var(--hover); }
+  #requests tbody tr.selected { background: var(--select); box-shadow: inset 2px 0 0 var(--accent); }
+  #requests tbody tr.failed .p { color: #ffb3b3; }
+  .c-method { width: 82px; }
+  .c-status { width: 74px; }
+  .c-ms { width: 150px; }
+  .c-size { width: 82px; text-align: right; }
+  .c-time { width: 92px; text-align: right; }
+  td.c-size, td.c-time { color: var(--faint); }
+  .p { color: var(--text); }
+  .q { color: var(--faint); }
+  .badge {
+    display: inline-block;
+    min-width: 52px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font: 600 11px/19px var(--mono);
+    text-align: center;
+    color: var(--soft);
+    background: var(--raised);
+  }
+  .m-GET { color: var(--blue); background: #7cb0ff14; }
+  .m-POST { color: var(--green); background: #5ccf8f14; }
+  .m-PUT, .m-PATCH { color: var(--amber); background: #e9b64914; }
+  .m-DELETE { color: var(--red); background: #ff7b7b14; }
+  .s-2 { color: var(--green); background: #5ccf8f14; }
+  .s-3 { color: var(--blue); background: #7cb0ff14; }
+  .s-4 { color: var(--amber); background: #e9b64914; }
+  .s-429 { color: var(--orange); background: #ff9f5a14; }
+  .s-5 { color: var(--red); background: #ff7b7b14; }
+  .s-wait { color: var(--faint); background: transparent; }
+  /* Duration with a bar scaled to the slowest request in view. */
+  .took { position: relative; display: flex; align-items: center; gap: 8px; }
+  .took .bar { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .took .bar i { display: block; height: 100%; border-radius: 2px; background: #7cb0ff80; }
+  .took span { width: 56px; text-align: right; color: var(--soft); }
+  .took.slow span { color: var(--amber); }
+  .took.slow .bar i { background: #e9b64999; }
+  .took.very-slow span { color: var(--red); }
+  .took.very-slow .bar i { background: #ff7b7b99; }
+  .empty { color: var(--faint); padding: 28px 14px; margin: 0; text-align: center; }
+
+  #detail {
+    width: 46%;
+    min-width: 320px;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+  }
+  .detail-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 0; }
+  .detail-head strong { flex: 1; min-width: 0; font: 500 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+  #detail-meta { display: flex; align-items: center; gap: 10px; padding: 8px 14px 10px; color: var(--muted); font-size: 12px; }
+  #detail-meta .dot { color: var(--faint); }
+  .subtabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+  .subtabs button {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 8px 10px;
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+  .subtabs button:hover { color: var(--text); }
+  .subtabs button[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+  .subtabs .count { color: var(--faint); margin-left: 4px; }
+  .pane { flex: 1; overflow: auto; padding: 12px 14px 18px; }
+  .pane h3 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 16px 0 6px;
+    color: var(--faint);
+    font: 600 10px/1.5 var(--sans);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .pane h3:first-child { margin-top: 0; }
+  .kv { display: grid; grid-template-columns: minmax(140px, 32%) 1fr; margin: 0; font: 12px/1.6 var(--mono); }
+  .kv dt, .kv dd { margin: 0; padding: 3px 0; border-bottom: 1px solid var(--line); }
+  .kv dt { color: var(--muted); padding-right: 12px; overflow-wrap: anywhere; }
+  .kv dd { color: var(--text); overflow-wrap: anywhere; }
+  .kv dd.masked { color: var(--faint); font-style: italic; }
+  .kv .none { grid-column: 1 / -1; color: var(--faint); border: 0; }
+  .pane-tools { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+  .pane pre {
+    margin: 0;
+    padding: 10px 12px;
+    color: var(--soft);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font: 12px/1.6 var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* Collapsible JSON, like a browser console's object view. */
+  .tree { font: 12px/1.6 var(--mono); white-space: normal; }
+  .tree .node > summary { list-style: none; cursor: pointer; display: inline; }
+  .tree .node > summary::-webkit-details-marker { display: none; }
+  .tree .node > summary::before {
+    content: "";
+    display: inline-block;
+    width: 0;
+    height: 0;
+    margin: 0 6px 1px 1px;
+    border: 4px solid transparent;
+    border-left: 5px solid var(--muted);
+    border-right-width: 0;
+    vertical-align: middle;
+    transition: transform 80ms;
+  }
+  .tree .node[open] > summary::before { transform: rotate(90deg); }
+  .tree .node > summary:hover::before { border-left-color: var(--text); }
+  .tree .kids { padding-left: 16px; border-left: 1px solid var(--line); margin-left: 4px; }
+  .tree .leaf { padding-left: 15px; }
+  .tree .preview { color: var(--soft); }
+  .tree .node[open] > summary .preview { color: var(--muted); }
+  .tree .k { color: var(--violet); }
+  .tree .s { color: #a8d38a; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tree .n { color: #f0b27a; }
+  .tree .l { color: var(--blue); }
+  .tree .dim { color: var(--faint); }
+  .pane .tree { padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+
+  #net-note { color: var(--accent); font-size: 12px; }
+  #net-hidden { color: var(--faint); font-size: 12px; }
+
+  .menu {
+    position: fixed;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    min-width: 220px;
+    padding: 4px;
+    background: var(--raised);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    box-shadow: 0 12px 32px #000a;
+  }
+  .menu button { border: 0; background: transparent; text-align: left; color: var(--text); padding: 6px 10px; border-radius: 5px; }
+  .menu button:hover, .menu button:focus-visible { background: var(--select); outline: none; }
+  .menu hr { width: 100%; height: 1px; margin: 4px 0; border: 0; background: var(--line-strong); }
+
+  @media (max-width: 760px) {
+    header { height: auto; padding: 8px 12px; flex-wrap: wrap; }
+    input[type="search"] { width: 140px; }
     footer small { display: none; }
     .row { grid-template-columns: 1fr; gap: 0; }
+    #network { flex-direction: column; }
+    #detail { width: auto; min-width: 0; max-height: 55%; border-left: 0; border-top: 1px solid var(--line); }
+    .c-size, .c-time { width: 0; padding: 0 !important; }
+    .c-ms { width: 90px; }
+    .took .bar { display: none; }
   }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><i></i>GumiCord DevTools</div>
+  <div class="brand">GumiCord DevTools</div>
+  <div class="levels" id="tabs" role="group" aria-label="Panels">
+    <button data-tab="console" aria-pressed="true">Console</button>
+    <button data-tab="network" aria-pressed="false">Network</button>
+  </div>
   <div class="status" id="status">Connected</div>
   <div class="spacer"></div>
-  <div class="levels" role="group" aria-label="Log levels">
-    <button data-level="all" aria-pressed="true">All</button>
-    <button data-level="warn" aria-pressed="false">Warnings</button>
-    <button data-level="error" aria-pressed="false">Errors</button>
+  <div class="tools" data-for="console">
+    <div class="levels" id="levels" role="group" aria-label="Log levels">
+      <button data-level="all" aria-pressed="true">All</button>
+      <button data-level="warn" aria-pressed="false">Warnings</button>
+      <button data-level="error" aria-pressed="false">Errors</button>
+    </div>
+    <input type="search" id="filter" placeholder="Filter logs" aria-label="Filter logs" />
+    <label class="follow"><input type="checkbox" id="follow" checked /> Follow</label>
+    <button id="clear" class="ghost" title="Clear the view">Clear</button>
+    <button id="reload" title="Reload every plugin">Reload plugins</button>
   </div>
-  <input type="search" id="filter" placeholder="Filter" aria-label="Filter logs" />
-  <label class="follow"><input type="checkbox" id="follow" checked /> Follow</label>
-  <button id="clear" title="Clear the view">Clear</button>
-  <button id="reload" title="Reload every plugin">Reload plugins</button>
+  <div class="tools hidden" data-for="network">
+    <span id="net-note" role="status"></span>
+    <span id="net-hidden"></span>
+    <label class="follow" title="Hides telemetry (/science, /metrics) and game build polling"><input type="checkbox" id="net-noise" checked /> Hide noise</label>
+    <input type="search" id="net-filter" placeholder="Filter, -term hides" aria-label="Filter requests, a leading minus hides matches" />
+    <button id="net-clear" class="ghost" title="Clear the list">Clear</button>
+  </div>
 </header>
-<div id="console" role="log" aria-live="polite"></div>
+<div id="console" data-for="console" role="log" aria-live="polite"></div>
+<main id="network" class="hidden" data-for="network">
+  <div id="requests">
+    <table>
+      <thead><tr>
+        <th class="c-method">Method</th><th class="c-path">Path</th><th class="c-status">Status</th>
+        <th class="c-ms">Duration</th><th class="c-size">Size</th><th class="c-time">Time</th>
+      </tr></thead>
+      <tbody id="net-rows"></tbody>
+    </table>
+    <p class="empty" id="net-empty">No requests yet. Discord's API requests show up here as Phoenix sends them.</p>
+  </div>
+  <aside id="detail" class="hidden" aria-label="Request details">
+    <div class="detail-head">
+      <span id="detail-method" class="badge"></span>
+      <strong id="detail-title"></strong>
+      <button id="detail-close" class="ghost" title="Close" aria-label="Close">Close</button>
+    </div>
+    <div id="detail-meta"></div>
+    <div class="subtabs" id="subtabs" role="group" aria-label="Request details">
+      <button data-sub="headers" aria-pressed="true">Headers</button>
+      <button data-sub="payload" aria-pressed="false">Payload</button>
+      <button data-sub="response" aria-pressed="false">Response</button>
+    </div>
+    <section class="pane" data-sub="headers">
+      <h3>General</h3>
+      <dl class="kv" id="d-general"></dl>
+      <h3>Response headers <span class="count" id="d-res-count"></span></h3>
+      <dl class="kv" id="d-res-headers"></dl>
+      <h3>Request headers <span class="count" id="d-req-count"></span></h3>
+      <dl class="kv" id="d-req-headers"></dl>
+    </section>
+    <section class="pane hidden" data-sub="payload">
+      <div class="pane-tools"><button class="ghost" data-copy="request">Copy</button></div>
+      <div id="detail-request"></div>
+    </section>
+    <section class="pane hidden" data-sub="response">
+      <div class="pane-tools"><button class="ghost" data-copy="response">Copy</button></div>
+      <div id="detail-response"></div>
+    </section>
+  </aside>
+</main>
+<div class="menu hidden" id="menu" role="menu">
+  <button role="menuitem" data-act="copy">Copy as phoenix request</button>
+  <button role="menuitem" data-act="send">Send in console</button>
+  <hr />
+  <button role="menuitem" data-act="path">Copy path</button>
+  <button role="menuitem" data-act="response">Copy response</button>
+</div>
 <footer>
   <span aria-hidden="true">›</span>
   <textarea id="prompt" rows="1" spellcheck="false" aria-label="JavaScript to run in the plugin runtime"
-    placeholder="Run JavaScript in the plugin runtime, like Object.keys(phoenix)"></textarea>
-  <small>Enter runs · Shift+Enter new line · ↑↓ history</small>
+    placeholder="Run JavaScript in the plugin runtime, like Object.keys(phoenix) or await phoenix.sleep(100)"></textarea>
+  <small><kbd>Enter</kbd> run · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>↑</kbd><kbd>↓</kbd> history</small>
 </footer>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -198,15 +460,20 @@ function add(kind, time, text, lvl) {
   const left = document.createElement('span');
   left.className = 'time';
   left.textContent = time;
+  const tag = document.createElement('span');
+  tag.className = 'lvl';
+  if (/input/.test(kind)) tag.textContent = '›';
+  else if (/result/.test(kind)) tag.textContent = '‹';
+  else if (lvl) tag.textContent = lvl.toUpperCase();
   const body = document.createElement('span');
-  if (lvl && !/input|result/.test(kind)) {
-    const tag = document.createElement('span');
-    tag.className = 'lvl';
-    tag.textContent = lvl.toUpperCase();
-    body.append(tag);
+  // Plugins' lines open with `[name]`, shown as a chip.
+  const source = /input|result/.test(kind) ? null : /^\[([\w.-]+)\] /.exec(text);
+  if (source) {
+    body.append(span('chip', source[1]));
+    text = text.slice(source[0].length);
   }
-  body.append(text);
-  row.append(left, body);
+  body.append(content(text));
+  row.append(left, tag, body);
   row.classList.toggle('hidden', !visible(row));
   view.append(row);
   while (view.childElementCount > 5000) view.firstElementChild.remove();
@@ -244,12 +511,13 @@ async function pollOnce() {
         view.lastElementChild?.lastElementChild.append('\n' + line);
       } else if (entry.text.startsWith('> ')) {
         // The runtime logs every eval as `> code`, then its result.
-        add('input', entry.time, '› ' + entry.text.slice(2), entry.lvl);
+        const code = entry.text.slice(2);
+        add('input', entry.time, typed.get(code.replace(/\s+/g, ' ')) ?? code, entry.lvl);
         awaitingResult = true;
       } else if (awaitingResult) {
         awaitingResult = false;
         const failed = entry.lvl === 'error';
-        add(failed ? 'result failed' : 'result', entry.time, '‹ ' + pretty(entry.text), entry.lvl);
+        add(failed ? 'result failed' : 'result', entry.time, entry.text, entry.lvl);
       } else {
         add(entry.lvl, entry.time, entry.text, entry.lvl);
       }
@@ -258,6 +526,96 @@ async function pollOnce() {
   } catch (err) {
     setOnline(false, err.message);
   }
+}
+
+function span(className, text) {
+  const node = document.createElement('span');
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+// A line as text, with any JSON object or array it ends in (a plugin's logged
+// value, a reply) as a tree.
+function content(text) {
+  const at = text.search(/[[{]/);
+  if (at >= 0) {
+    try {
+      const value = JSON.parse(text.slice(at));
+      if (typeof value === 'object' && value !== null) {
+        const out = document.createDocumentFragment();
+        if (at) out.append(text.slice(0, at));
+        out.append(treeOf(value, false));
+        return out;
+      }
+    } catch {}
+  }
+  return document.createTextNode(text);
+}
+
+// JSON as an expandable tree. Values come from servers and plugins, so every
+// piece goes in as text.
+function treeOf(value, open) {
+  const root = document.createElement('div');
+  root.className = 'tree';
+  root.append(treeNode(value, null, open));
+  return root;
+}
+
+function preview(value, nested = false) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) {
+    if (nested) return `Array(${value.length})`;
+    const items = value.slice(0, 5).map((item) => preview(item, true));
+    return `(${value.length}) [${items.join(', ')}${value.length > 5 ? ', …' : ''}]`;
+  }
+  if (typeof value === 'object') {
+    if (nested) return '{…}';
+    const keys = Object.keys(value);
+    const items = keys.slice(0, 5).map((key) => `${key}: ${preview(value[key], true)}`);
+    return `{${items.join(', ')}${keys.length > 5 ? ', …' : ''}}`;
+  }
+  if (typeof value === 'string') return JSON.stringify(value.length > 40 ? value.slice(0, 40) + '…' : value);
+  return String(value);
+}
+
+function primitive(value) {
+  if (typeof value === 'string') return span('s', JSON.stringify(value));
+  if (typeof value === 'number') return span('n', String(value));
+  return span('l', String(value));
+}
+
+function treeNode(value, key, open) {
+  const label = key == null ? [] : [span('k', key), span('dim', ': ')];
+  if (value === null || typeof value !== 'object') {
+    const leaf = document.createElement('div');
+    leaf.className = 'leaf';
+    leaf.append(...label, primitive(value));
+    return leaf;
+  }
+  const node = document.createElement('details');
+  node.className = 'node';
+  const summary = document.createElement('summary');
+  summary.append(...label, span('preview', preview(value)));
+  node.append(summary);
+  // Children are built on first open, so a large reply costs nothing until
+  // someone looks inside it.
+  let built = false;
+  const build = () => {
+    if (built) return;
+    built = true;
+    const kids = document.createElement('div');
+    kids.className = 'kids';
+    const entries = Array.isArray(value) ? value.map((item, index) => [String(index), item]) : Object.entries(value);
+    for (const [name, item] of entries) kids.append(treeNode(item, name, false));
+    node.append(kids);
+  };
+  node.addEventListener('toggle', () => { if (node.open) build(); });
+  if (open) {
+    build();
+    node.open = true;
+  }
+  return node;
 }
 
 function pretty(raw) {
@@ -278,10 +636,36 @@ async function run() {
   try { localStorage.setItem('gumicord.past', JSON.stringify(past)); } catch {}
   prompt.value = '';
   grow();
-  // The result reaches the view through the log, like every other line.
-  await api('/eval', { method: 'POST', body: code }).catch(() => {});
+  await evaluate(code);
+}
+
+// The result reaches the view through the log, like every other line.
+async function evaluate(code) {
+  await api('/eval', { method: 'POST', body: awaitable(code) }).catch(() => {});
   await poll();
 }
+
+// The runtime runs plain scripts, which take no top-level await, so code that
+// awaits runs in an async function whose result is logged once it settles. A
+// single expression is returned like a browser console's, and a Discord
+// response prints as its status and body.
+function awaitable(code) {
+  if (!/\bawait\b/.test(code)) return code;
+  const body = code.trim().replace(/;$/, '');
+  const expression = !body.includes(';') && !body.includes('\n')
+    && !/^(const|let|var|if|for|while|try|function|class|return|throw)\b/.test(body);
+  const run = expression ? `(async () => (${body}))()` : `(async () => {\n${body}\n})()`;
+  const wrapped = `${run}.then((value) => { if (value === undefined) return; let text = value; `
+    + `if (value && typeof value.status === 'number' && typeof value.text === 'function') text = value.status + ' ' + value.text(); `
+    + `else if (typeof value === 'object') { try { text = JSON.stringify(value, null, 2); } catch {} } `
+    + `phoenix.log.info(String(text)); }, (err) => phoenix.log.error(String(err))); "waiting for the result"`;
+  typed.set(wrapped.replace(/\s+/g, ' '), code);
+  return wrapped;
+}
+
+// What was typed for each wrapped input, so the echo shows the input rather
+// than the wrapper.
+const typed = new Map();
 
 function grow() {
   prompt.style.height = 'auto';
@@ -309,10 +693,10 @@ prompt.addEventListener('keydown', (event) => {
   }
 });
 
-for (const button of document.querySelectorAll('.levels button')) {
+for (const button of document.querySelectorAll('#levels button')) {
   button.onclick = () => {
     level = button.dataset.level;
-    for (const other of document.querySelectorAll('.levels button')) {
+    for (const other of document.querySelectorAll('#levels button')) {
       other.setAttribute('aria-pressed', String(other === button));
     }
     refilter();
@@ -332,8 +716,377 @@ $('reload').onclick = async () => {
   }
 };
 
+// Network: Discord's own API requests, from the runtime's in-memory log,
+// which never holds headers.
+const rows = $('net-rows');
+const menu = $('menu');
+const details = new Map();
+let tab = 'console';
+let requests = [];
+let lastList = '';
+let floor = 0;
+let selected = null;
+let menuEntry = null;
+let noteTimer = null;
+
+function showTab(name) {
+  tab = name === 'network' ? 'network' : 'console';
+  for (const button of document.querySelectorAll('#tabs button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
+  }
+  for (const panel of document.querySelectorAll('[data-for]')) {
+    panel.classList.toggle('hidden', panel.dataset.for !== tab);
+  }
+  try { localStorage.setItem('sunbird.tab', tab); } catch {}
+  if (tab === 'network') pollNet();
+  else if ($('follow').checked) view.scrollTop = view.scrollHeight;
+}
+
+function size(bytes) {
+  return bytes < 1024 ? bytes + ' B' : (bytes / 1024).toFixed(1) + ' kB';
+}
+
+function cell(text, className) {
+  const td = document.createElement('td');
+  td.textContent = text;
+  if (className) td.className = className;
+  return td;
+}
+
+// Telemetry, and the build of every known game Discord polls a few times a
+// second, which bury the requests worth reading.
+const NOISE = [
+  /^\/science\b/,
+  /^\/metrics\b/,
+  /^\/applications\/\d+\/branches\/\d+\/builds\/live\b/,
+];
+const isNoise = (entry) => NOISE.some((pattern) => pattern.test(entry.path));
+
+function statusClass(status) {
+  if (status == null) return 's-wait';
+  if (status === 429) return 's-429';
+  return 's-' + String(status)[0];
+}
+
+function holding(className, ...children) {
+  const td = document.createElement('td');
+  td.className = className;
+  td.append(...children);
+  return td;
+}
+
+function renderNet() {
+  const terms = $('net-filter').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const wanted = terms.filter((term) => !term.startsWith('-'));
+  const unwanted = terms.filter((term) => term.length > 1 && term.startsWith('-')).map((term) => term.slice(1));
+  const quiet = $('net-noise').checked;
+  let hidden = 0;
+  const shown = requests.filter((entry) => {
+    if (entry.id <= floor) return false;
+    if (quiet && isNoise(entry)) {
+      hidden++;
+      return false;
+    }
+    const text = `${entry.method} ${entry.path} ${entry.status ?? ''}`.toLowerCase();
+    return wanted.every((term) => text.includes(term)) && !unwanted.some((term) => text.includes(term));
+  });
+  $('net-hidden').textContent = hidden ? `${hidden} hidden` : '';
+  const longest = Math.max(1, ...shown.map((entry) => entry.ms ?? 0));
+  rows.replaceChildren(...shown.map((entry) => {
+    const row = document.createElement('tr');
+    row.dataset.id = entry.id;
+    row.tabIndex = 0;
+    row.classList.toggle('selected', entry.id === selected);
+    row.classList.toggle('failed', entry.status != null && entry.status >= 400);
+    const query = entry.path.indexOf('?');
+    const path = holding('c-path', span('p', query < 0 ? entry.path : entry.path.slice(0, query)));
+    if (query >= 0) path.append(span('q', entry.path.slice(query)));
+    path.title = entry.path;
+    const slow = entry.ms >= 3000 ? ' very-slow' : entry.ms >= 1000 ? ' slow' : '';
+    const took = document.createElement('div');
+    took.className = 'took' + slow;
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    const fill = document.createElement('i');
+    fill.style.width = entry.ms == null ? '0' : Math.max(2, (entry.ms / longest) * 100) + '%';
+    bar.append(fill);
+    took.append(bar, span('', entry.ms == null ? '' : entry.ms + ' ms'));
+    row.append(
+      holding('c-method', span('badge m-' + entry.method, entry.method)),
+      path,
+      holding('c-status', span('badge ' + statusClass(entry.status), entry.status ?? '...')),
+      holding('c-ms', took),
+      cell(entry.size == null ? '' : size(entry.size), 'c-size'),
+      cell(new Date(entry.time).toLocaleTimeString(), 'c-time'),
+    );
+    return row;
+  }));
+  $('net-empty').classList.toggle('hidden', shown.length > 0);
+}
+
+// A body as a JSON tree, or as text when it isn't JSON or was cut short.
+function showBody(target, body) {
+  let value;
+  try {
+    if (body.text != null && !body.truncated) value = JSON.parse(body.text);
+  } catch {}
+  if (value !== null && typeof value === 'object') {
+    target.replaceChildren(treeOf(value, true));
+    return;
+  }
+  const pre = document.createElement('pre');
+  pre.textContent = bodyText(body);
+  target.replaceChildren(pre);
+}
+
+// Name and value rows, sorted by name like a browser's, credentials greyed.
+function fillKv(target, pairs, none) {
+  if (!pairs || !pairs.length) {
+    const empty = document.createElement('dd');
+    empty.className = 'none';
+    empty.textContent = none;
+    target.replaceChildren(empty);
+    return;
+  }
+  target.replaceChildren(...pairs.flatMap(([name, value]) => {
+    const dt = document.createElement('dt');
+    dt.textContent = name;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    dd.classList.toggle('masked', value === '[redacted]');
+    return [dt, dd];
+  }));
+}
+
+const byName = (pairs) => [...(pairs ?? [])].sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+let sub = 'headers';
+function showSub(name) {
+  sub = name;
+  for (const button of document.querySelectorAll('#subtabs button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.sub === sub));
+  }
+  for (const pane of document.querySelectorAll('#detail .pane')) {
+    pane.classList.toggle('hidden', pane.dataset.sub !== sub);
+  }
+}
+
+async function pollNet() {
+  try {
+    const text = await api('/http');
+    if (text === lastList) return;
+    lastList = text;
+    requests = JSON.parse(text);
+    renderNet();
+    const open = requests.find((entry) => entry.id === selected);
+    if (open && open.status != null && !details.has(open.id)) select(open.id);
+  } catch (err) {
+    setOnline(false, err.message);
+  }
+}
+
+// Bodies stay cached once the response is in, since they no longer change.
+async function entry(id) {
+  if (details.has(id)) return details.get(id);
+  const found = JSON.parse(await api('/http/' + id));
+  if (found.response) details.set(id, found);
+  return found;
+}
+
+function bodyText(body) {
+  if (!body.size) return '(empty)';
+  if (body.text == null) return '(not kept: it can carry a credential)';
+  const text = pretty(body.text);
+  return body.truncated ? text + `\n\n(cut short, ${size(body.size)} in all)` : text;
+}
+
+async function select(id) {
+  selected = id;
+  for (const row of rows.children) row.classList.toggle('selected', Number(row.dataset.id) === id);
+  $('detail').classList.remove('hidden');
+  try {
+    const found = await entry(id);
+    if (selected !== id) return;
+    const res = found.response;
+    const started = new Date(found.time).toLocaleString();
+    $('detail-method').className = 'badge m-' + found.method;
+    $('detail-method').textContent = found.method;
+    $('detail-title').textContent = found.path;
+    if (res) {
+      $('detail-meta').replaceChildren(
+        span('badge ' + statusClass(res.status), res.status),
+        `${res.ms} ms`, span('dot', '·'), size(res.body.size), span('dot', '·'), started,
+      );
+      showBody($('detail-response'), res.body);
+    } else {
+      $('detail-meta').textContent = 'Waiting for the response';
+      $('detail-response').replaceChildren();
+    }
+    showBody($('detail-request'), found.request);
+    fillKv($('d-general'), [
+      ['Request', found.method + ' ' + found.path],
+      ['Status', res ? String(res.status) : 'pending'],
+      ['Duration', res ? res.ms + ' ms' : ''],
+      ['Response size', res ? size(res.body.size) : ''],
+      ['Request size', size(found.request.size)],
+      ['Started', started],
+    ], '');
+    const received = res ? found.response_headers : [];
+    fillKv($('d-res-headers'), byName(received),
+      res ? 'Not captured for this response' : 'Waiting for the response');
+    fillKv($('d-req-headers'), byName(found.request_headers), 'None');
+    $('d-res-count').textContent = received?.length ? `(${received.length})` : '';
+    $('d-req-count').textContent = found.request_headers?.length ? `(${found.request_headers.length})` : '';
+  } catch (err) {
+    $('detail-meta').textContent = 'No longer in the log: ' + err.message;
+  }
+}
+
+// The call a plugin makes to repeat the request. phoenix.discord adds the
+// session's headers itself, so the snippet carries none.
+function snippet(found) {
+  let body = '';
+  const sent = found.request;
+  if (sent.size) {
+    if (sent.text == null || sent.truncated) return null;
+    let value = sent.text;
+    try {
+      const parsed = JSON.parse(sent.text);
+      // An object goes out as JSON with its content type, like Discord's own.
+      if (typeof parsed === 'object' && parsed !== null) value = parsed;
+    } catch {}
+    body = ', body: ' + JSON.stringify(value);
+  }
+  return `phoenix.discord.request(${JSON.stringify(found.path)}, { method: ${JSON.stringify(found.method)}${body} })`;
+}
+
+function note(text) {
+  $('net-note').textContent = text;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { $('net-note').textContent = ''; }, 3000);
+}
+
+async function copy(text, what) {
+  try {
+    await navigator.clipboard.writeText(text);
+    note('Copied the ' + what);
+  } catch (err) {
+    note('Copy failed: ' + err.message);
+  }
+}
+
+function closeMenu() {
+  menu.classList.add('hidden');
+  menuEntry = null;
+}
+
+async function act(name, pending) {
+  let found;
+  try {
+    found = await pending;
+  } catch {
+    note('That request is no longer in the log');
+    return;
+  }
+  if (name === 'path') return copy(found.path, 'path');
+  if (name === 'response') {
+    if (!found.response) return note('No response yet');
+    if (found.response.body.text == null) return note('The response body was not kept');
+    return copy(pretty(found.response.body.text), 'response');
+  }
+  const call = snippet(found);
+  if (!call) return note('The request body was not kept, so it cannot be repeated');
+  if (name === 'copy') return copy('await ' + call, 'request');
+  if (found.method !== 'GET' && !confirm(`Send ${found.method} ${found.path} again as this account?`)) return;
+  showTab('console');
+  await evaluate(`${call}.then((res) => phoenix.log.info(res.status, res.text()), (err) => phoenix.log.error(String(err))); "sent, the reply follows"`);
+}
+
+rows.addEventListener('click', (event) => {
+  const row = event.target.closest('tr');
+  if (row) select(Number(row.dataset.id));
+});
+rows.addEventListener('keydown', (event) => {
+  const row = event.target.closest('tr');
+  if (row && event.key === 'Enter') select(Number(row.dataset.id));
+});
+rows.addEventListener('contextmenu', (event) => {
+  const row = event.target.closest('tr');
+  if (!row) return;
+  event.preventDefault();
+  // Fetched now, so a copy runs right after the click that asked for it.
+  menuEntry = entry(Number(row.dataset.id));
+  menuEntry.catch(() => {});
+  menu.classList.remove('hidden');
+  const box = row.getBoundingClientRect();
+  const x = event.clientX || box.left + 16;
+  const y = event.clientY || box.bottom;
+  menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4)) + 'px';
+  menu.querySelector('button').focus();
+});
+menu.addEventListener('click', (event) => {
+  const name = event.target.closest('button')?.dataset.act;
+  const pending = menuEntry;
+  closeMenu();
+  if (name && pending) act(name, pending);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!menu.contains(event.target)) closeMenu();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeMenu();
+});
+$('requests').addEventListener('scroll', closeMenu);
+$('net-filter').addEventListener('input', renderNet);
+try { $('net-noise').checked = localStorage.getItem('sunbird.noise') !== 'shown'; } catch {}
+$('net-noise').addEventListener('change', () => {
+  try { localStorage.setItem('sunbird.noise', $('net-noise').checked ? 'hidden' : 'shown'); } catch {}
+  renderNet();
+});
+$('net-clear').onclick = () => {
+  floor = requests[0]?.id ?? floor;
+  details.clear();
+  selected = null;
+  $('detail').classList.add('hidden');
+  renderNet();
+};
+for (const button of document.querySelectorAll('#subtabs button')) {
+  button.onclick = () => showSub(button.dataset.sub);
+}
+for (const button of document.querySelectorAll('[data-copy]')) {
+  button.onclick = async () => {
+    if (selected == null) return;
+    let found;
+    try {
+      found = await entry(selected);
+    } catch {
+      return note('That request is no longer in the log');
+    }
+    const body = button.dataset.copy === 'request' ? found.request : found.response?.body;
+    if (!body || !body.size) return note('Nothing to copy');
+    if (body.text == null) return note('That body was not kept');
+    copy(pretty(body.text), button.dataset.copy === 'request' ? 'payload' : 'response');
+  };
+}
+$('detail-close').onclick = () => {
+  selected = null;
+  $('detail').classList.add('hidden');
+  renderNet();
+};
+for (const button of document.querySelectorAll('#tabs button')) {
+  button.onclick = () => showTab(button.dataset.tab);
+}
+
+let savedTab = 'console';
+try { savedTab = localStorage.getItem('sunbird.tab') || 'console'; } catch {}
+showTab(savedTab);
 poll();
-setInterval(() => { if (!document.hidden) poll(); }, 1500);
+setInterval(() => {
+  if (document.hidden) return;
+  poll();
+  if (tab === 'network') pollNet();
+}, 1500);
 prompt.focus();
 </script>
 </body>

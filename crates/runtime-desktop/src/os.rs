@@ -8,7 +8,7 @@ use phoenix_hook::image::Image;
 pub trait DesktopOs {
    /// Hooks what [`Self::force_redraw`] needs, from `prepare` before
    /// Discord's own code runs.
-   fn install(image: &Image<'static>);
+   fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>);
 
    /// Makes every visible GPUI window in this process render a frame soon,
    /// from any thread. `validation_offset` is where GPUI's Windows window
@@ -16,6 +16,10 @@ pub trait DesktopOs {
    fn force_redraw(validation_offset: usize);
 
    /// The calling thread's id as the OS and debuggers show it.
+   #[cfg_attr(
+      not(any(all(target_arch = "x86_64", any(windows, target_os = "linux")), target_os = "macos")),
+      expect(dead_code, reason = "phoenix.native.hook, its one reader, has no arm64 Linux stub")
+   )]
    fn current_thread_id() -> u32;
 
    /// Where `image` is mapped, so addresses print as the offsets `sigscan`
@@ -65,7 +69,7 @@ mod windows {
    pub struct Windows;
 
    impl DesktopOs for Windows {
-      fn install(_image: &Image<'static>) {}
+      fn install(_image: &Image<'static>, _ix: &crate::located::LazyIndex<'_>) {}
 
       fn force_redraw(validation_offset: usize) {
          let target = (std::process::id(), validation_offset);
@@ -276,7 +280,12 @@ mod linux {
    /// Builds clip pipelines without `vapostproc`, whose frames fail on some VA
    /// drivers and freeze the clip.
    fn skip_va_scaler(image: &Image<'static>) {
-      let skip = match desktop::va_scaler_lookup(image) {
+      let skip = if crate::X86_CODE {
+         desktop::va_scaler_lookup(image)
+      } else {
+         phoenix_sigs::macos::va_scaler_lookup(image)
+      };
+      let skip = match skip {
          Ok(skip) => skip,
          Err(err) => {
             log::warn!("desktop video: {err}, clips keep vapostproc");
@@ -285,7 +294,7 @@ mod linux {
       };
       // SAFETY: rewrites one branch to its unconditional form, from `prepare`
       // before Discord's threads run.
-      match unsafe { image.write_code(skip.at, skip.patch) } {
+      match unsafe { image.write_code(skip.at, &skip.patch[..skip.len]) } {
          Ok(()) => log::info!("desktop video: skipping vapostproc @ {:#x}", skip.at),
          Err(err) => log::warn!("desktop video: {err}"),
       }
@@ -369,13 +378,32 @@ mod linux {
       Some((first.ptr, first.vtable))
    }
 
-   fn install_primary_display(image: &Image<'static>) {
-      let found = match desktop::linux_primary_display(image) {
+   fn install_primary_display(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+      let found = if crate::X86_CODE {
+         crate::located::get("desktop::linux_primary_display", || {
+            desktop::linux_primary_display(image)
+         })
+      } else {
+         crate::located::get("locate::linux_primary_display", || {
+            phoenix_sigs::locate::linux_primary_display(ix)
+         })
+      };
+      let found = match found {
          Ok(found) => found,
          Err(err) => {
             log::warn!("desktop overlay: {err}");
             return;
          },
+      };
+      // `displays` returns through `x8` on arm64.
+      let displays = if crate::X86_CODE {
+         Some(found.displays)
+      } else {
+         phoenix_hook::image::sret_caller(found.displays)
+      };
+      let Some(displays) = displays else {
+         log::warn!("desktop overlay: no memory for a displays thunk");
+         return;
       };
       // SAFETY: from `prepare`, before Discord's threads run.
       let trampoline = match unsafe {
@@ -394,7 +422,7 @@ mod linux {
       let _ = PRIMARY_DISPLAY.set(unsafe {
          PrimaryDisplay {
             orig:     std::mem::transmute::<usize, PrimaryDisplayFn>(trampoline),
-            displays: std::mem::transmute::<usize, DisplaysFn>(found.displays),
+            displays: std::mem::transmute::<usize, DisplaysFn>(displays),
          }
       });
       log::info!(
@@ -406,10 +434,17 @@ mod linux {
    pub struct Linux;
 
    impl DesktopOs for Linux {
-      fn install(image: &Image<'static>) {
+      fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          skip_va_scaler(image);
-         install_primary_display(image);
-         let found = match desktop::wayland_frame(image) {
+         install_primary_display(image, ix);
+         let found = if crate::X86_CODE {
+            crate::located::get("desktop::wayland_frame", || desktop::wayland_frame(image))
+         } else {
+            crate::located::get("locate::wayland_frame", || {
+               phoenix_sigs::locate::wayland_frame(ix)
+            })
+         };
+         let found = match found {
             Ok(found) => found,
             Err(err) => {
                log::warn!("desktop redraw: {err}, plugin UI waits for the next frame");
@@ -487,7 +522,7 @@ mod macos {
       /// Points Discord's relaunch after an update at the launcher in
       /// `$GUMICORD`, set by the copy's Info.plist, since the updated bundle is
       /// signed by Discord again and ignores the loader.
-      fn install(image: &Image<'static>) {
+      fn install(image: &Image<'static>, _ix: &crate::located::LazyIndex<'_>) {
          const SCRIPT: &[u8] = br#"while kill -0 $0 2>&-;do sleep .2;done;/usr/bin/open -n "${GUMICORD:-$1}";rm -rf "$2""#;
 
          let at = match phoenix_sigs::macos::relaunch_script(image) {

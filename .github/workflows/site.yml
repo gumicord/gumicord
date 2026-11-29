@@ -10,9 +10,10 @@ concurrency:
 jobs:
   ios:
     uses: ./.github/workflows/ios.yml # zizmor: ignore[self-repository]
-  # The desktop launchers and loaders. Ubuntu 22.04 links the Linux loader
-  # against an older glibc than Discord's AppImage needs, so it loads anywhere
-  # Discord runs. macOS Phoenix is arm64 only, which macos-15 builds natively.
+  # The desktop launchers and loaders. Ubuntu 22.04 links the Linux loaders
+  # against an older glibc than Discord's AppImage needs, so they load anywhere
+  # Discord runs, and its arm64 runner builds the arm64 one natively. macOS
+  # Phoenix is arm64 only, which macos-15 builds natively.
   desktop:
     strategy:
       matrix:
@@ -23,6 +24,9 @@ jobs:
               target/release/phoenix.dll
               target/release/phoenix-inject.exe
           - os: ubuntu-22.04
+            toolchain: stable
+            files: target/release/libphoenix.so
+          - os: ubuntu-22.04-arm
             toolchain: stable
             files: target/release/libphoenix.so
           - os: macos-15
@@ -45,7 +49,7 @@ jobs:
         run: codesign --force --sign - target/release/libphoenix.dylib
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-${{ runner.os }}
+          name: desktop-${{ runner.os }}-${{ runner.arch }}
           path: ${{ matrix.files }}
           if-no-files-found: error
   build:
@@ -67,10 +71,11 @@ jobs:
           pattern: desktop-*
           path: desktop
       - run: |
-          mv desktop/desktop-Windows/phoenix.dll web/plugins/phoenix-windows-x86_64.dll
-          mv desktop/desktop-Windows/phoenix-inject.exe web/plugins/gumicord-windows-x86_64.exe
-          mv desktop/desktop-Linux/libphoenix.so web/plugins/libphoenix-linux-x86_64.so
-          mv desktop/desktop-macOS/libphoenix.dylib web/plugins/libphoenix-macos-arm64.dylib
+          mv desktop/desktop-Windows-X64/phoenix.dll web/plugins/phoenix-windows-x86_64.dll
+          mv desktop/desktop-Windows-X64/phoenix-inject.exe web/plugins/gumicord-windows-x86_64.exe
+          mv desktop/desktop-Linux-X64/libphoenix.so web/plugins/libphoenix-linux-x86_64.so
+          mv desktop/desktop-Linux-ARM64/libphoenix.so web/plugins/libphoenix-linux-aarch64.so
+          mv desktop/desktop-macOS-ARM64/libphoenix.dylib web/plugins/libphoenix-macos-arm64.dylib
           cp scripts/gumicord-linux.sh web/plugins/gumicord-linux.sh
           cp scripts/gumicord-macos.sh web/plugins/gumicord-macos.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

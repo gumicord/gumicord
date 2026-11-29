@@ -2,15 +2,13 @@
 //! GumiCord pages in User Settings, message accessories, member list
 //! decorations and the tray.
 
-#![cfg(any(
-   windows,
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "x86_64")
-))]
+#![cfg(any(windows, target_os = "macos", target_os = "linux"))]
 
 mod accessories;
 mod badges;
 mod call_idle;
+mod client_commands;
+mod commands;
 mod composer;
 mod config;
 mod context_menu;
@@ -28,6 +26,7 @@ mod headers;
 mod health;
 mod icons;
 mod js;
+mod located;
 pub mod mana_theme;
 mod members;
 mod message;
@@ -39,11 +38,13 @@ mod ready;
 mod recovery;
 #[cfg(windows)]
 mod restart;
+mod server_tooltip;
 mod settings;
 mod shortcuts;
 mod sidebar;
 mod spotify;
 mod staff;
+mod sticker;
 mod toolbar;
 
 use std::{
@@ -86,16 +87,15 @@ use phoenix_runtime::{
       StoreError,
    },
 };
-use phoenix_sigs::{
-   index::{
-      Index,
-      Isa,
-   },
-   registry::GatewayRegistry,
-};
+use phoenix_sigs::registry::GatewayRegistry;
 use rquickjs::{
    Ctx,
    Object,
+};
+
+use crate::os::{
+   DesktopOs,
+   Os,
 };
 
 struct Desktop;
@@ -184,10 +184,10 @@ pub(crate) unsafe fn hook_sret<F: Copy>(
 ) -> Option<F> {
    const { assert!(size_of::<F>() == size_of::<usize>()) };
    // SAFETY: forwarded from the caller.
-   #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-   let hooked = unsafe { image.hook_sret_entry(target, detour) };
+   #[cfg(arm64_desktop)]
+   let hooked = unsafe { image.hook_sret_entry(target, detour, None) };
    // SAFETY: forwarded from the caller.
-   #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+   #[cfg(not(arm64_desktop))]
    let hooked = unsafe { image.hook_entry(target, detour) };
    let orig = match hooked {
       Ok(orig) => orig,
@@ -211,7 +211,7 @@ static PREPARED: Mutex<Option<(Image<'static>, &'static GatewayRegistry)>> = Mut
 /// reading the gateway registry and HTTP vtables once started, so hooks swapped
 /// later from [`start`]'s thread never run. [`start`] picks up what this
 /// hooked.
-pub fn prepare() -> Result<(), Error> {
+pub fn prepare(home: &Path) -> Result<(), Error> {
    use health::{
       critical,
       feature,
@@ -220,9 +220,10 @@ pub fn prepare() -> Result<(), Error> {
 
    phoenix_runtime::set_platform(&Desktop);
    let image = phoenix_runtime::target()?;
-   let ix = Index::new(&image, Isa::HOST);
+   located::load(&image, home);
+   let ix = located::LazyIndex::new(&image);
    critical("access_gate", open_access_gate(&image, &ix));
-   open_gate_extras(&image);
+   open_gate_extras(&image, &ix);
    settings::install(&image, &ix);
    critical(
       "gpui",
@@ -239,10 +240,13 @@ pub fn prepare() -> Result<(), Error> {
    feature("restart", || restart::install(&image));
    feature("staff", || staff::prepare(&ix));
    modal::install(&image);
+   feature("modal_dismiss", || modal::install_dismiss(&ix));
    let modal = require(modal::hooked(), "Workspace::render_overlays is not hooked");
    health::record("notices", health::Kind::Feature, modal.clone());
    critical("modal", modal);
    feature("context_menu", || context_menu::install(&image, &ix));
+   feature("double_click", || double_click::pane::install(&ix));
+   feature("client_commands", || client_commands::install(&image, &ix));
    // Before accessories hooks `MessageRow::render`, whose prologue the header
    // locators check.
    let header = X86_CODE.then(|| headers::locate(&image, &ix));
@@ -252,10 +256,11 @@ pub fn prepare() -> Result<(), Error> {
       feature("headers", || headers::install(&image, header));
       feature("message", || message::install(&image));
    } else {
-      #[cfg(target_os = "macos")]
+      #[cfg(arm64_desktop)]
       feature("headers", || headers::arm64::install(&image));
    }
    feature("counts", || counts::install(&image, &ix));
+   feature("server_tooltip", || server_tooltip::install(&image, &ix));
    feature("icons", || icons::install(&image));
    feature("composer", || composer::install(&image));
    feature("composer_buttons", || composer::buttons::install(&image, &ix));
@@ -264,21 +269,34 @@ pub fn prepare() -> Result<(), Error> {
    feature("toolbar", || toolbar::install(&image, &ix));
    feature("badges", || badges::install(&image, &ix));
    feature("emoji", || emoji::install(&image, &ix));
+   feature("sticker", || sticker::install(&image, &ix));
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
    feature("gpui_font", || gpui_font::install(&image, &ix));
    feature("mana_theme", || mana_theme::install(&image, &ix));
    feature("gpui_theme", || gpui_theme::install(&image, &ix));
-   feature("os_redraw", || <os::Os as os::DesktopOs>::install(&image));
+   feature("os_redraw", || Os::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("shortcuts", shortcuts::linux::install);
-   let registry = phoenix_runtime::hook(&image);
+   let walked = located::get("registry::gateway", || {
+      GatewayRegistry::locate(&image)
+         .map(|walked| walked.entries().to_vec())
+         .map_err(|err| err.to_string())
+   });
+   let registry = walked.map_or_else(
+      // Walked again for the runtime's own error.
+      |_| phoenix_runtime::hook(&image),
+      |entries| phoenix_runtime::hook_walked(&image, GatewayRegistry::from_entries(entries)),
+   );
    critical(
       "gateway",
       registry.as_ref().map(|_| ()).map_err(ToString::to_string),
    );
    if registry.is_ok() {
-      #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+      // Before the direct-call hooks: READY is found from the handler's first
+      // call, which reads as the hook's jump once the handler is hooked.
+      feature("ready", || ready::install(&image, &ix));
+      #[cfg(arm64_desktop)]
       feature("direct_calls", || route_direct_calls(&image));
       discord::install(&image);
       critical(
@@ -289,11 +307,11 @@ pub fn prepare() -> Result<(), Error> {
       feature("optimistic_delete", || {
          accessories::install_optimistic_delete(&image, &ix);
       });
-      feature("ready", || ready::install(&image, &ix));
    }
-   #[cfg(target_os = "macos")]
+   #[cfg(arm64_desktop)]
    feature("message_writer", || message::writer::install(&image));
    health::log_summary();
+   located::save();
    // The indexes are tens of MB and nothing reads them after startup.
    drop(ix);
    phoenix_sigs::desktop::release_call_index();
@@ -306,8 +324,9 @@ pub fn prepare() -> Result<(), Error> {
 pub fn open_gate_only() -> Result<(), Error> {
    phoenix_runtime::set_platform(&Desktop);
    let image = phoenix_runtime::target()?;
-   let _ = open_access_gate(&image, &Index::new(&image, Isa::HOST));
-   open_gate_extras(&image);
+   let ix = located::LazyIndex::new(&image);
+   let _ = open_access_gate(&image, &ix);
+   open_gate_extras(&image, &ix);
    #[cfg(windows)]
    restart::install(&image);
    Ok(())
@@ -353,7 +372,10 @@ pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
 /// its small caller is `signed_in && access(..) != 2`. This makes it return 2.
 /// Discord settles on the gate within its first frames, so the loader calls
 /// this from `DllMain` or the constructor, before Discord's own code.
-fn open_access_gate(image: &Image<'static>, ix: &Index<'_>) -> Result<(), String> {
+fn open_access_gate(
+   image: &Image<'static>,
+   ix: &crate::located::LazyIndex<'_>,
+) -> Result<(), String> {
    /// `mov al, 2; ret`
    const ALLOWED: [u8; 3] = [0xB0, 0x02, 0xC3];
 
@@ -362,9 +384,10 @@ fn open_access_gate(image: &Image<'static>, ix: &Index<'_>) -> Result<(), String
    } else {
       &phoenix_sigs::macos::NO_GATE[..]
    };
-   let access = phoenix_sigs::locate::access_gate(ix)
-      .inspect_err(|err| log::warn!("access gate: {err}, leaving it"))?
-      .start;
+   let access = crate::located::get("locate::access_gate", || {
+      phoenix_sigs::locate::access_gate(ix).map(|func| func.start)
+   })
+   .inspect_err(|err| log::warn!("access gate: {err}, leaving it"))?;
    // SAFETY: Discord's own code, written from `DllMain` or the constructor
    // before it runs.
    match unsafe { image.write_code(access, allowed) } {
@@ -381,11 +404,13 @@ fn open_access_gate(image: &Image<'static>, ix: &Index<'_>) -> Result<(), String
 
 /// What opens beside the gate: message alerts a gated client drops, and on
 /// macOS the webview stacking hCaptcha needs.
-fn open_gate_extras(image: &Image<'static>) {
+fn open_gate_extras(image: &Image<'static>, ix: &located::LazyIndex<'_>) {
    if X86_CODE {
       health::feature("notification_gate", || open_notification_gate(image));
    } else {
-      health::feature("notification_gate", || close_enforced(image));
+      health::feature("notification_gate", || close_enforced(image, ix));
+      // Linux's webviews have no frame to order under.
+      #[cfg(target_os = "macos")]
       health::feature("webview_pages", || keep_pages_over_frame(image));
    }
 }
@@ -393,7 +418,20 @@ fn open_gate_extras(image: &Image<'static>) {
 /// Makes macOS's `client_access::enforced` answer false. `push_access` asks it
 /// without the access function and drops every message alert for a gated
 /// account, notifications and their sounds included.
-fn close_enforced(image: &Image<'static>) {
+#[cfg_attr(
+   not(target_os = "linux"),
+   expect(
+      unused_variables,
+      reason = "macOS reads `enforced` off the access read"
+   )
+)]
+fn close_enforced(image: &Image<'static>, ix: &located::LazyIndex<'_>) {
+   // Linux's access read doesn't call `enforced`, which is found by shape.
+   #[cfg(target_os = "linux")]
+   let enforced = located::get("locate::elf_access_enforced", || {
+      phoenix_sigs::locate::elf_access_enforced(ix).map(|func| func.start)
+   });
+   #[cfg(not(target_os = "linux"))]
    let enforced = phoenix_sigs::macos::access_read(image)
       .and_then(|read| phoenix_sigs::macos::access_enforced(image, read));
    // SAFETY: as for the access function in `open_access_gate`.
@@ -407,6 +445,7 @@ fn close_enforced(image: &Image<'static>) {
 /// Keeps macOS embedded webviews above `GPUIView` so mouse clicks reach
 /// interactive modals like hCaptcha (release builds ignore
 /// `LIBDISCORD_MAC_PAGES_OVER_FRAME`).
+#[cfg(target_os = "macos")]
 fn keep_pages_over_frame(image: &Image<'static>) {
    let func = match phoenix_sigs::macos::pages_under_frame(image) {
       Ok(func) => func,
@@ -426,7 +465,7 @@ fn keep_pages_over_frame(image: &Image<'static>) {
 /// handler directly past the registry (macOS deletes your own message that
 /// way). Each stub passes its own trampoline in `x3` so events missing from the
 /// registry still fall back to Discord's original handler.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(arm64_desktop)]
 fn route_direct_calls(image: &Image<'static>) {
    let detour = phoenix_runtime::gateway::entry_detour_with_fallback();
    let handlers = phoenix_runtime::gateway::handlers();
@@ -457,7 +496,9 @@ fn open_notification_gate(image: &Image<'static>) {
       phoenix_hook::x86::Abi::SysV => &[0x31, 0xC0, 0xC3],
       phoenix_hook::x86::Abi::Win64 => &[0x31, 0xC0, 0x90],
    };
-   let gate = match phoenix_sigs::desktop::notification_gate(image) {
+   let gate = match crate::located::get("desktop::notification_gate", || {
+      phoenix_sigs::desktop::notification_gate(image)
+   }) {
       Ok(gate) => gate,
       Err(err) => {
          log::warn!("notification gate: {err}, leaving it");
@@ -493,6 +534,25 @@ impl Platform for Desktop {
 
    fn authorize(&self, request: &Authorization) -> Result<String, DiscordError> {
       discord::authorize(request)
+   }
+
+   fn command(&self, name: &str, request: &str) -> Result<String, DiscordError> {
+      client_commands::run(request).map_err(|err| {
+         match err {
+            client_commands::Error::Unavailable => DiscordError::NoCommands,
+            client_commands::Error::Pending => {
+               DiscordError::CommandPending {
+                  name: name.to_owned(),
+               }
+            },
+            client_commands::Error::Reply => {
+               DiscordError::Command {
+                  name:    name.to_owned(),
+                  message: "the reply is not UTF-8".to_owned(),
+               }
+            },
+         }
+      })
    }
 
    fn init(&self, ctx: &Ctx<'_>) -> rquickjs::Result<()> {
@@ -645,6 +705,9 @@ impl Platform for Desktop {
                modal_rendered: modal::rendered(),
             }))
          },
+         // A libdiscord command (`{"type": name, ...args}`) and its JSON reply,
+         // for developing plugins. Like `/eval`, it acts as the account.
+         ("POST", "/commands") => Some(command_route(&request.body)),
          ("GET", "/themes/tokens") => {
             let names = remote::query_param(&request.query, "names").and_then(|raw| {
                let list: Vec<String> = raw
@@ -724,12 +787,12 @@ impl Platform for Desktop {
 
    fn routes(&self) -> &'static str {
       if cfg!(all(target_os = "macos", debug_assertions)) {
-         ", GET /ui, POST /ui/devtools, POST /ui/{choose,sheet}, GET /health, GET /themes/tokens, \
-          POST /themes/reload, GET /themes/quick-css, POST /themes/quick-css, GET /ui/screen, \
-          POST /ui/input"
+         ", GET /ui, POST /ui/devtools, POST /ui/{choose,sheet}, GET /health, POST /commands, GET \
+          /themes/tokens, POST /themes/reload, GET /themes/quick-css, POST /themes/quick-css, GET \
+          /ui/screen, POST /ui/input"
       } else {
-         ", GET /ui, POST /ui/devtools, POST /ui/{choose,sheet}, GET /health, GET /themes/tokens, \
-          POST /themes/reload, GET /themes/quick-css, POST /themes/quick-css"
+         ", GET /ui, POST /ui/devtools, POST /ui/{choose,sheet}, GET /health, POST /commands, GET \
+          /themes/tokens, POST /themes/reload, GET /themes/quick-css, POST /themes/quick-css"
       }
    }
 }
@@ -968,4 +1031,17 @@ fn update_macos_loader(
          failed_plugins.join("; ")
       )
    })
+}
+
+/// Runs the JSON command in `body` for the debug shell's `POST /commands`.
+fn command_route(body: &[u8]) -> remote::Reply {
+   match client_commands::run(&String::from_utf8_lossy(body)) {
+      Ok(reply) => {
+         serde_json::from_str::<serde_json::Value>(&reply).map_or_else(
+            |_| remote::err("502 Bad Gateway", "the command answered with invalid JSON"),
+            |reply| remote::ok_json(&reply),
+         )
+      },
+      Err(err) => remote::err("409 Conflict", &format!("{err:?}")),
+   }
 }

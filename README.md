@@ -28,7 +28,7 @@ Open [gumicord.dev](https://gumicord.dev/) and pick your platform. The install m
 - **Windows (x86-64):** run `GumiCordSetup.exe` from the site. It installs the GumiCord launcher, which starts Discord with the mod loaded and updates itself on every launch. It also adds a no-plugin fallback shortcut for Discord builds GumiCord has not caught up with yet.
 
   Without the site (for example from a GitHub release), put `gumicord-windows-x86_64.exe` and `phoenix-windows-x86_64.dll` in the same folder and run the launcher. It installs from the local loader, no download needed. Passing the DLL path, `gumicord-windows-x86_64.exe <path>\phoenix-windows-x86_64.dll`, installs and starts in one step.
-- **Linux (x86-64):** run the command below. It installs the GumiCord launcher and app menu entry, plus the same no-plugin fallback.
+- **Linux (x86-64, and arm64 in progress):** run the command below. It installs the GumiCord launcher and app menu entry, plus the same no-plugin fallback, and picks the loader that matches Discord's own architecture.
 
   ```sh
   curl -fsSL https://assets.gumicord.dev/plugins/gumicord-linux.sh | sh
@@ -80,6 +80,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI bundles them with esbuild
 | Plugin | What it does |
 |---|---|
 | [`global-badges`](plugins/global-badges) | Shows user badges from other Discord client mods on profiles |
+| [`member-count`](plugins/member-count) | Shows how many members a server has, and how many are online, in its tooltip in the server list (Desktop) |
 | [`permissions-viewer`](plugins/permissions-viewer) | Shows someone's roles and permissions on a server and in a channel |
 | [`platform-indicators`](plugins/platform-indicators) | Shows which devices people are online from: desktop, mobile, web or console |
 | [`reviewdb`](plugins/reviewdb) | Adds a ReviewDB tab to user profiles |
@@ -173,7 +174,7 @@ Run `node web/tools/bundle-plugins.ts --out <dir> my-plugin` to bundle one plugi
 | API | Use it for |
 |---|---|
 | `phoenix.gateway`, `phoenix.on`, `phoenix.hook` | Watching or changing gateway events as Phoenix handles them. |
-| `phoenix.ui` | Buttons, message accessories and actions, decorations, profile content, dialogs, pages, notifications, clipboard, and toasts. |
+| `phoenix.ui` | Buttons, message accessories and actions, decorations, server tooltips, profile content, dialogs, pages, notifications, clipboard, and toasts. |
 | `phoenix.commands` | Slash commands in the message box. |
 | `phoenix.messages` | Local-only messages and interceptors for text you send. |
 | `phoenix.settings`, `phoenix.storage`, `phoenix.log` | Settings controls, per-plugin JSON storage, and log lines. |

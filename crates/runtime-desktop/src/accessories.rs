@@ -20,15 +20,12 @@ use std::{
 };
 
 use phoenix_hook::image::Image;
-use phoenix_sigs::{
-   index::Index,
-   locate::{
-      message::{
-         self,
-         BodyColors,
-      },
-      settings,
+use phoenix_sigs::locate::{
+   message::{
+      self,
+      BodyColors,
    },
+   settings,
 };
 
 use crate::{
@@ -235,31 +232,32 @@ pub fn invalidate_discord_windows() {
 }
 
 /// The message id currently being rendered on this thread on macOS arm64.
-#[cfg(target_os = "macos")]
+#[cfg(arm64_desktop)]
 pub fn current_rendering_message_id() -> u64 {
    arm64::current_rendering_message_id()
 }
 
 /// Locates and hooks Discord's GPUI `MessageRow::render` from `DllMain`.
-pub fn install(image: &Image<'static>, ix: &Index<'_>) {
+pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    if !gpui::supports_accessories() {
       log::warn!("desktop accessories: GPUI text/push primitives unavailable, skipping");
       return;
    }
 
    if !crate::X86_CODE {
-      #[cfg(target_os = "macos")]
+      #[cfg(arm64_desktop)]
       arm64::install(image, ix);
       return;
    }
 
-   let (render_row, offset) = match message::message_row(ix) {
-      Ok(row) => (row.func, row.id),
-      Err(err) => {
-         log::warn!("desktop accessories: {err}, skipping");
-         return;
-      },
-   };
+   let (render_row, offset) =
+      match crate::located::get("message::message_row", || message::message_row(ix)) {
+         Ok(row) => (row.func, row.id),
+         Err(err) => {
+            log::warn!("desktop accessories: {err}, skipping");
+            return;
+         },
+      };
    MSG_ID_OFFSET.store(offset, Ordering::Release);
 
    // SAFETY: runs from `prepare` before Discord threads execute;
@@ -286,8 +284,14 @@ pub fn install(image: &Image<'static>, ix: &Index<'_>) {
 /// Hooks Discord's inner message body builder (`build_message_body`, called
 /// once per row from `MessageRow::render`) so message tints also recolor the
 /// rendered message body text natively via `config.row_colors` (`0xRRGGBBAA`).
-fn install_body_tint(image: &Image<'static>, ix: &Index<'_>, render_row: usize) {
-   let body = match message::message_body(ix, render_row) {
+fn install_body_tint(
+   image: &Image<'static>,
+   ix: &crate::located::LazyIndex<'_>,
+   render_row: usize,
+) {
+   let body = match crate::located::get("message::message_body", || {
+      message::message_body(ix, render_row)
+   }) {
       Ok(body) => body,
       Err(err) => {
          log::warn!("desktop accessories: {err}, skipping body tint");
@@ -387,6 +391,12 @@ unsafe extern "C" fn render_row_detour(
    let Some(orig) = ORIG_RENDER_ROW.get().copied() else {
       return sret;
    };
+   if !row.is_null() {
+      let offset = MSG_ID_OFFSET.load(Ordering::Relaxed);
+      // SAFETY: `row` is Discord's live `&MessageRow`, see below.
+      let message_id = unsafe { row.cast::<u8>().add(offset).cast::<u64>().read_unaligned() };
+      double_click::pane::note(message_id, &[a2]);
+   }
    // SAFETY: forwards all arguments verbatim to the original
    // `MessageRow::render`.
    let out = unsafe { orig(sret, row, a2, a3, s0, s1, s2, s3, s4, s5, s6) };
@@ -436,17 +446,18 @@ fn decorate(sret: *mut RawAnyElement, message_id: u64) {
 /// Locates and hooks Desktop Phoenix's same-client optimistic message delete
 /// (`Store::delete_message`), so deleting a message from this client respects
 /// `MESSAGE_DELETE` `before` hooks (such as `message-logger`).
-pub fn install_optimistic_delete(image: &Image<'static>, ix: &Index<'_>) {
+pub fn install_optimistic_delete(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let Some(del_fn) = phoenix_runtime::gateway::original_handler("MESSAGE_DELETE") else {
       log::warn!(
          "desktop accessories: MESSAGE_DELETE handler not found, skipping optimistic delete hook"
       );
       return;
    };
-   let found = ix
-      .func(del_fn)
-      .and_then(|handler| settings::optimistic_delete(ix, handler))
-      .map(|found| {
+   let found = crate::located::get("settings::optimistic_delete", || {
+      ix.func(del_fn)
+         .and_then(|handler| settings::optimistic_delete(ix, handler))
+   })
+   .map(|found| {
          if crate::X86_CODE {
             vec![found.sibling]
          } else {
@@ -534,7 +545,7 @@ mod tests {
 /// the 0x20-byte `AnyElement` through `x8`, which a Rust `extern "C"` function
 /// returning [`RawAnyElement`] does too, so the detour is native. Extra stack
 /// words are read from the caller's frame and passed back unchanged.
-#[cfg(target_os = "macos")]
+#[cfg(arm64_desktop)]
 mod arm64 {
    use std::sync::{
       OnceLock,
@@ -543,7 +554,6 @@ mod arm64 {
 
    use phoenix_hook::image::Image;
    use phoenix_sigs::{
-      index::Index,
       locate::message::{
          self,
          BodyColors,
@@ -589,8 +599,8 @@ mod arm64 {
       RENDERING.with(std::cell::Cell::get)
    }
 
-   pub fn install(image: &Image<'static>, ix: &Index<'_>) {
-      let row = match message::message_row(ix) {
+   pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+      let row = match crate::located::get("message::message_row", || message::message_row(ix)) {
          Ok(row) => row,
          Err(err) => {
             log::warn!("desktop accessories: {err}, skipping");
@@ -625,8 +635,14 @@ mod arm64 {
    /// text color's offset in the config.
    static BODY: OnceLock<(BodyFn, usize, Vec<usize>)> = OnceLock::new();
 
-   fn install_body_tint(image: &Image<'static>, ix: &Index<'_>, render_row: usize) {
-      let body = match message::message_body(ix, render_row) {
+   fn install_body_tint(
+      image: &Image<'static>,
+      ix: &crate::located::LazyIndex<'_>,
+      render_row: usize,
+   ) {
+      let body = match crate::located::get("message::message_body", || {
+         message::message_body(ix, render_row)
+      }) {
          Ok(body) => body,
          Err(err) => {
             log::warn!("desktop accessories: {err}, skipping body tint");
@@ -745,6 +761,11 @@ mod arm64 {
          unsafe { message_id(row) }
       };
       let valid = (1 << 32..1 << 63).contains(&id);
+      if valid {
+         // `x1` is the frame pointer x86 passes third; the next two are tried
+         // too since this ABI is untested.
+         crate::double_click::pane::note(id, &[a1, a2, a3]);
+      }
       let prev = RENDERING.with(|slot| slot.replace(if valid { id } else { 0 }));
       crate::headers::arm64::clear_last_name_node();
       // SAFETY: forwards every register and the stack words to the render.

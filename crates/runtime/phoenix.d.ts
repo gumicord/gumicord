@@ -1039,6 +1039,8 @@ declare namespace Phoenix {
     onUnload(cleanup: () => void): void;
     /// Reaches any host with `http`, and throws without it.
     fetch(url: string, init?: FetchInit): Promise<FetchResponse>;
+    /// Resolves after `ms` milliseconds, at most an hour. QuickJS has no `setTimeout`.
+    sleep(ms: number): Promise<void>;
     /// Discord's API through the app's own HTTP client, with the app's session headers. Paths are
     /// relative to the API base, like `/users/@me`. Rejects until the app has made a request of its
     /// own. Requests, `me`, `authorize` and interceptors need `discord`.
@@ -1218,6 +1220,12 @@ declare namespace Phoenix {
     ): Remover;
     /// The signed-in user from the app's cache, or null before the first login has synced.
     me(): Promise<CurrentUser | null>;
+    /// Runs one of the client's own named commands with `args`, against its live stores, and
+    /// resolves to the command's result: `command("list_guilds")`, `command("get_pending_reply",
+    /// { channel_id })`. Names and argument names are libdiscord's (`"hello"` lists them). Desktop
+    /// only; elsewhere, and for commands that wait on the network, it rejects with why. Many
+    /// commands act as the account (send, delete, ban), so treat it like `post`.
+    command<T = unknown>(name: string, args?: Record<string, unknown>): Promise<T>;
     request(path: string, init?: FetchInit): Promise<FetchResponse>;
     get(path: string, init?: FetchInit): Promise<FetchResponse>;
     delete(path: string, init?: FetchInit): Promise<FetchResponse>;
@@ -1267,7 +1275,9 @@ declare namespace Phoenix {
     onEmojiPick(handler: (emojiId: string, ctx: UiContext) => string | void): Remover;
     /// Runs when a sticker is pressed in the picker under the message box, with its id. Return
     /// `true` to take the press, so Phoenix neither sends the sticker nor shows a Nitro ad, or
-    /// nothing to leave it to Phoenix. Desktop has no picker presses to report.
+    /// nothing to leave it to Phoenix. Desktop also runs it for stickers sent from autocomplete,
+    /// and while a handler exists, a sticker needing Nitro that no handler takes goes to Discord,
+    /// which refuses it.
     onStickerPick(handler: (stickerId: string, ctx: UiContext) => boolean | void): Remover;
   }
 
@@ -1480,8 +1490,9 @@ declare namespace Phoenix {
     /// member list button (where Discord shows one), with `label` as its tooltip and `icon` mapped
     /// to Mana's icon of that name (`res://ic_mana_panel_open` is `PanelOpen`); `tint` is ignored.
     addHeaderButton(options: ButtonOptions): ButtonRemover;
-    /// In the message box, left of the emoji button. On Desktop Phoenix, a button labeled `label`
-    /// left of the chat bar, drawn as the primary button while `tint` is set; `icon` is ignored.
+    /// In the message box, left of the emoji button. On Desktop Phoenix too when `icon` is SVG
+    /// source, drawn in the bar's icon color, or in `tint` while it is set; a `res://` icon shows
+    /// `label` instead.
     addComposerButton(options: ButtonOptions): ButtonRemover;
     /// A line under each message's content, or after its timestamp with `placement: "header"`.
     /// It runs once per message and place, and the result is kept until `update`.
@@ -1504,6 +1515,18 @@ declare namespace Phoenix {
       priority?: number;
       render(ctx: { userId: string }): Rendered;
     }): Remover;
+    /// A row at the bottom of a server's tooltip in the server list, each piece side by side:
+    /// colored text, a little larger and bolder than the tooltip's own, or icons. Desktop only,
+    /// and absent on runtimes from before it. It runs once per server, off Discord's UI thread,
+    /// and what it returns is kept until `update(guildId)`. Return nothing to add no row.
+    addServerTooltip?(options: {
+      priority?: number;
+      render(ctx: { guildId: string }): Rendered | Rendered[];
+    }): Remover & {
+      /// Whether this server's tooltip is the latest one opened. Checked after a delay, it tells a
+      /// server the pointer stopped on from one it swept past (not from one it then left).
+      isLatest?(guildId: string): boolean;
+    };
     /// A row in the message long-press menu, above Delete. The menu closes on press.
     addMessageAction(options: {
       label: string;
@@ -1639,7 +1662,8 @@ declare namespace Phoenix {
   }
 
   /// Slash commands typed in the message box. Matching ones are listed first in Discord's `/`
-  /// suggestions, and picking one fills in `/name `.
+  /// suggestions, and picking one fills in `/name `. Desktop lists them as a Sunbird app's
+  /// commands with one `args` option.
   interface Commands {
     /// `execute` runs when `/name args` is sent. Return text to send that instead, or nothing
     /// (or a promise) to send nothing.

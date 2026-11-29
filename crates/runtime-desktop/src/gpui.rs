@@ -38,7 +38,6 @@ use phoenix_sigs::{
       StyleOffsets,
       layout,
    },
-   index::Index,
    locate,
 };
 
@@ -229,6 +228,12 @@ pub const W_FULL: u64 = 0x3F80_0000_0000_0002;
 /// Encodes `Some(AbsoluteLength::Pixels(px))` in GPUI's `StyleRefinement`.
 pub fn gpui_px(px: f32) -> u64 {
    u64::from(px.to_bits()) << 32
+}
+
+/// Encodes `Some(AbsoluteLength::Rems(rems))`, which follows the window's rem
+/// size and so Discord's zoom, as its own chat bar icons do.
+pub fn gpui_rems(rems: f32) -> u64 {
+   (u64::from(rems.to_bits()) << 32) | 1
 }
 
 /// Encodes `Some(Length::Definite(DefiniteLength::Fraction(f)))`, a share of
@@ -620,14 +625,16 @@ pub fn located() -> bool {
 
 /// Resolves Discord's native GPUI / Mana widget builders from unique string
 /// anchors. Safe to call from `DllMain` (`prepare()`).
-pub fn locate(image: &Image<'static>, ix: &Index<'_>) -> bool {
+pub fn locate(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) -> bool {
    if SYMBOLS.get().is_some() {
       return true;
    }
 
    let found = if crate::X86_CODE {
-      locate::gpui::gpui(ix).and_then(|gpui| {
-         let layout = desktop::gpui_layouts(image, &gpui)?;
+      crate::located::get("locate::gpui::gpui", || locate::gpui::gpui(ix)).and_then(|gpui| {
+         let layout = crate::located::get("desktop::gpui_layouts", || {
+            desktop::gpui_layouts(image, &gpui)
+         })?;
          let raw = gpui.div_into_any;
          Ok((gpui, layout, raw))
       })
@@ -703,12 +710,12 @@ pub fn locate(image: &Image<'static>, ix: &Index<'_>) -> bool {
 /// The arm64 builders ([`phoenix_sigs::locate::gpui::gpui`]) with every one
 /// that returns through `x8` swapped for an `image::sret_caller` thunk, so they
 /// are called the x86 way, result slot first, like the types here say.
-#[cfg(target_os = "macos")]
+#[cfg(arm64_desktop)]
 fn arm64_builders(
    image: &Image<'_>,
-   ix: &Index<'_>,
+   ix: &crate::located::LazyIndex<'_>,
 ) -> Result<(desktop::Gpui, GpuiLayout, usize), String> {
-   let gpui = locate::gpui::gpui(ix)?;
+   let gpui = crate::located::get("locate::gpui::gpui", || locate::gpui::gpui(ix))?;
    let layout = phoenix_sigs::macos::gpui_layouts(image, &gpui)?;
    let raw = gpui.div_into_any;
    let thunk = |addr: usize| {
@@ -732,10 +739,10 @@ fn arm64_builders(
    Ok((thunked, layout, raw))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(arm64_desktop))]
 fn arm64_builders(
    _image: &Image<'_>,
-   _ix: &Index<'_>,
+   _ix: &crate::located::LazyIndex<'_>,
 ) -> Result<(desktop::Gpui, GpuiLayout, usize), String> {
    Err("no arm64 builders off macOS".to_owned())
 }
@@ -1126,7 +1133,7 @@ impl Builder {
          s.lengths(&s.at.corner_radii, gpui_px(4.0));
       });
       if let (Some(svgs), Some(path)) = (SVG.get(), crate::icons::register(svg)) {
-         let mut icon = svg_icon(self, svgs, path, 18.0, color);
+         let mut icon = svg_icon(self, svgs, path, gpui_px(18.0), color);
          self.push_any(&mut button, &mut icon);
       } else {
          button = self.push_div(button, self.text_line(fallback, color, 16.0)?);
@@ -1135,12 +1142,28 @@ impl Builder {
    }
 
    fn text_line(&self, text: &str, color_hsla: [f32; 4], font_px: f32) -> Option<RawDiv> {
+      self.text_line_weighted(text, color_hsla, font_px, None)
+   }
+
+   /// [`Self::text_line`] with a font weight, like 600 for semibold, where the
+   /// build's style has one.
+   fn text_line_weighted(
+      &self,
+      text: &str,
+      color_hsla: [f32; 4],
+      font_px: f32,
+      weight: Option<f32>,
+   ) -> Option<RawDiv> {
       let str_into_any = self.sym.str_into_any?;
       let mut line_div = self.raw_div();
       self.style_div(&mut line_div, |s| {
          s.length(s.at.font_size, gpui_px(font_px));
          s.length(s.at.line_height, gpui_px(font_px + 4.0));
          s.hsla(s.at.text_color, color_hsla);
+         if let (Some(field), Some(weight)) = (s.at.font_weight, weight) {
+            // `Some(FontWeight(weight))`, laid out as `Some(f32)`.
+            s.float(field, weight);
+         }
       });
       let mut ss = SharedString::from_str(text);
       // SAFETY: moves the `SharedString` into a 32-byte `AnyElement` and
@@ -1324,6 +1347,20 @@ pub fn push_raw_button(mut parent: RawDiv, mut btn: RawButton) -> RawDiv {
    // SAFETY: appends native Mana `Button` directly into `parent`.
    unsafe { (sym.div_child_button)(&raw mut out, &raw mut parent, &raw mut btn) };
    out
+}
+
+/// `div` laid out as a flex row.
+pub fn flex(div: RawDiv) -> Option<RawDiv> {
+   Some(chain(SYMBOLS.get()?.div_flex, div))
+}
+
+/// An SVG registered at `path`, `size` square (a [`gpui_px`] or
+/// [`gpui_rems`] length) in `color`, or `None` where SVGs cannot be drawn.
+pub fn svg_any(path: &'static str, size: u64, color: [f32; 4]) -> Option<RawAnyElement> {
+   let builder = Builder {
+      sym: SYMBOLS.get()?,
+   };
+   Some(svg_icon(&builder, SVG.get()?, path, size, color))
 }
 
 /// Mana's `TextBlock`: `title` in its heading weight over `subtitle`.
@@ -1522,7 +1559,7 @@ static SVG: OnceLock<SvgSymbols> = OnceLock::new();
 /// Resolves the `Svg` builders, after [`locate`].
 pub fn locate_svg(image: &Image<'static>) {
    let located = if crate::X86_CODE {
-      desktop::svg_builders(image)
+      crate::located::get("desktop::svg_builders", || desktop::svg_builders(image))
    } else {
       arm64_svg_builders(image)
    };
@@ -1555,7 +1592,7 @@ pub fn locate_svg(image: &Image<'static>) {
    log::info!("desktop gpui: resolved Svg builders {found:x?}");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(arm64_desktop)]
 fn arm64_svg_builders(image: &Image<'_>) -> Result<desktop::SvgBuilders, String> {
    let svg = phoenix_sigs::macos::svg_builders(image)?;
    let thunk = |addr: usize| {
@@ -1570,7 +1607,7 @@ fn arm64_svg_builders(image: &Image<'_>) -> Result<desktop::SvgBuilders, String>
    })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(arm64_desktop))]
 fn arm64_svg_builders(_image: &Image<'_>) -> Result<desktop::SvgBuilders, String> {
    Err("no arm64 Svg builders off macOS".to_owned())
 }
@@ -1595,7 +1632,7 @@ fn svg_icon(
    b: &Builder,
    svg: &SvgSymbols,
    path: &'static str,
-   px: f32,
+   size: u64,
    color: [f32; 4],
 ) -> RawAnyElement {
    let mut fresh = RawSvg::zeroed();
@@ -1619,7 +1656,7 @@ fn svg_icon(
          ptr: style,
          at:  &b.sym.layout.style,
       };
-      s.lengths(&s.at.size, gpui_px(px));
+      s.lengths(&s.at.size, size);
       s.float(s.at.flex_shrink, 0.0);
       s.hsla(s.at.text_color, color);
    }
@@ -1634,6 +1671,11 @@ fn svg_icon(
 /// `pieces` side by side in a row: each piece's icons when it has any and
 /// they can be drawn, else its text.
 fn inline_row(b: &Builder, pieces: &[Piece], font_px: f32) -> RawDiv {
+   inline_row_weighted(b, pieces, font_px, None)
+}
+
+/// [`inline_row`] with its text at `weight`.
+fn inline_row_weighted(b: &Builder, pieces: &[Piece], font_px: f32, weight: Option<f32>) -> RawDiv {
    let mut row = b.h_row(4.0, false);
    for piece in pieces {
       let hsla = piece.color.map_or_else(accessory_muted, argb_to_hsla);
@@ -1644,14 +1686,14 @@ fn inline_row(b: &Builder, pieces: &[Piece], font_px: f32) -> RawDiv {
                b,
                svg,
                path,
-               font_px + 3.0,
+               gpui_px(font_px + 3.0),
                color.map_or(hsla, argb_to_hsla),
             );
             b.push_any(&mut icons, &mut icon);
          }
          row = b.push_div(row, icons);
       } else if !piece.text.is_empty()
-         && let Some(line) = b.text_line(&piece.text, hsla, font_px)
+         && let Some(line) = b.text_line_weighted(&piece.text, hsla, font_px, weight)
       {
          row = b.push_div(row, line);
       }
@@ -1691,6 +1733,42 @@ pub fn append_pieces(div: *mut c_void, pieces: &[Piece], lead: f32) -> bool {
    true
 }
 
+/// Wraps a rendered `RawAnyElement` in place with `rows` of pieces under it,
+/// each row its pieces side by side, like Vencord's lines at the bottom of a
+/// tooltip, their text at `weight`. Without `drawn`, `sret` holds no element
+/// yet and gets the rows alone.
+pub fn wrap_with_rows(
+   sret: *mut RawAnyElement,
+   drawn: bool,
+   rows: &[Vec<Piece>],
+   font_px: f32,
+   weight: Option<f32>,
+) -> bool {
+   let Some(sym) = SYMBOLS.get() else {
+      return false;
+   };
+   if sym.div_push_any.is_none() || sym.str_into_any.is_none() || rows.is_empty() {
+      return false;
+   }
+   let b = Builder { sym };
+   let mut outer = b.v_stack(6.0);
+   if drawn {
+      // SAFETY: takes the rendered element out of `sret`; a replacement or
+      // the element itself goes back before returning.
+      let mut orig = unsafe { ptr::read(sret) };
+      if !b.push_any(&mut outer, &mut orig) {
+         // SAFETY: puts the element back where it was taken from.
+         unsafe { ptr::write(sret, orig) };
+         return false;
+      }
+   }
+   for pieces in rows {
+      outer = b.push_div(outer, inline_row_weighted(&b, pieces, font_px, weight));
+   }
+   b.write_any(outer, sret);
+   true
+}
+
 // ---------------------------------------------------------------------------
 // GumiCord Categorized Native GPUI Settings Page
 // ---------------------------------------------------------------------------
@@ -1714,11 +1792,13 @@ const DESKTOP_FULL: &[&str] = &[
    "font-changer",
    "collapse-channels",
    "desktop-themes",
+   "fakenitro",
+   "member-count",
 ];
 
-const DESKTOP_PARTIAL: &[&str] = &["fakenitro"];
+const DESKTOP_PARTIAL: &[&str] = &["hide-composer-buttons", "reviewdb"];
 
-const MOBILE_ONLY: &[&str] = &["hide-composer-buttons", "reviewdb", "taptap", "example"];
+const MOBILE_ONLY: &[&str] = &["taptap", "example"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DesktopCompat {

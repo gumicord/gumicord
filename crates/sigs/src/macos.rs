@@ -9,9 +9,13 @@ use phoenix_hook::{
    arm64::{
       self,
       Insn,
+      Reg,
       decode_at,
    },
-   image::Image,
+   image::{
+      Format,
+      Image,
+   },
    pattern::Pattern,
 };
 
@@ -97,12 +101,32 @@ fn refs_to(image: &Image<'_>, anchors: &[usize]) -> Vec<(usize, usize)> {
 /// The functions that load or call any of `anchors`, each once, in address
 /// order.
 fn loaders(image: &Image<'_>, anchors: &[usize]) -> Vec<usize> {
-   let sites = refs_to(image, anchors).into_iter();
-   sorted(
-      sites
-         .filter_map(|(site, _)| image.function_containing(site))
-         .collect(),
-   )
+   let elf = image.function_starts.is_none();
+   let mut found = Vec::new();
+   for (site, _) in refs_to(image, anchors) {
+      let Some(func) = image.function_containing(site) else {
+         continue;
+      };
+      // ELF builds outline a template load with its call (`adrp x0; add x0;
+      // .. b format`), so the stub's callers are the loaders.
+      let outlined = elf
+         && image
+            .function_bounds(func)
+            .is_some_and(|(start, end)| end - start <= 12 * 4)
+         && stub(image, func).is_some();
+      if outlined {
+         found.extend(
+            refs_to(image, &[func])
+               .into_iter()
+               .filter_map(|(caller, _)| image.function_containing(caller)),
+         );
+      } else {
+         found.push(func);
+      }
+   }
+   let mut found = sorted(found);
+   found.dedup();
+   found
 }
 
 /// GPUI's `TextSystem::resolve_font(&self, font: &Font) -> FontId` on arm64,
@@ -345,7 +369,10 @@ fn request_layout_in(code: &[Insn]) -> Found<RequestLayout> {
             }
             qregs = [None; 32];
          },
-         Insn::Adrp { rd, .. } | Insn::MovN { rd, .. } | Insn::Cset { rd, .. } => {
+         Insn::Adrp { rd, .. }
+         | Insn::Adr { rd, .. }
+         | Insn::MovN { rd, .. }
+         | Insn::Cset { rd, .. } => {
             regs[usize::from(rd)] = None;
          },
          _ => {},
@@ -619,7 +646,16 @@ pub fn host_allocator(image: &Image<'_>, alloc_or_oom: usize) -> Found<(usize, u
       .read(dealloc, dealloc_end - dealloc)
       .ok_or("__rust_dealloc is unmapped")?;
    let negates = words(code).any(|word| word & 0xFFE0_FFE0 == 0xCB00_03E0);
-   let counts = words(code).any(|word| word & 0xFF20_FC00 == 0xF820_0000);
+   let ldadd = |at: usize, code: &[u8]| {
+      arm64::decode_all(code, at).any(|(_, insn)| matches!(insn, Insn::LdAdd { .. }))
+   };
+   // Linux builds use outline atomics: the `ldadd` sits in an
+   // `__aarch64_ldadd8_*` helper the dealloc reaches through a stub.
+   let counts = ldadd(dealloc, code)
+      || flattened_at(image, dealloc).into_iter().any(|(_, insn)| {
+         matches!(insn, Insn::Bl { target } | Insn::B { target }
+            if image.read(target, 12 * 4).is_some_and(|code| ldadd(target, code)))
+      });
    if dealloc != end || !negates || !counts {
       return Err(format!(
          "no __rust_dealloc after __rust_alloc {alloc:#x} (next {dealloc:#x})"
@@ -674,6 +710,7 @@ type Regs = [Option<Held>; 32];
 fn step(regs: &mut Regs, insn: Insn) {
    match insn {
       Insn::Adrp { rd, page } if rd != 31 => regs[usize::from(rd)] = Some(Held::Page(page)),
+      Insn::Adr { rd, target } if rd != 31 => regs[usize::from(rd)] = Some(Held::Addr(target)),
       Insn::AddImm { rd, rn, imm } if rd != 31 => {
          regs[usize::from(rd)] = pick!(in regs[usize::from(rn)],
             Some(Held::SelfAt(at)) => Held::SelfAt(at + imm),
@@ -737,6 +774,34 @@ fn step(regs: &mut Regs, insn: Insn) {
       },
       _ => {},
    }
+}
+
+/// Whether `insn` leaves the straight-line path: `b`, `br` or `ret`.
+const fn leaves(insn: Insn) -> bool {
+   matches!(insn, Insn::B { .. } | Insn::Br { .. } | Insn::Ret)
+}
+
+/// Whether `insn` changes what `reg` holds, calls clobbering the
+/// caller-saved registers, as [`step`] tracks it.
+fn overwrites(insn: Insn, reg: Reg) -> bool {
+   let mark = |at: usize| Some(Held::SelfAt((at + 1) << 32));
+   let mut regs: Regs = std::array::from_fn(mark);
+   step(&mut regs, insn);
+   regs[usize::from(reg)] != mark(usize::from(reg))
+}
+
+/// Whether straight-line `code` reads `reg` as an argument before anything
+/// overwrites it.
+fn reads_before_write(code: &[(usize, Insn)], reg: Reg) -> bool {
+   code
+      .iter()
+      .take_while(|&&(_, insn)| !overwrites(insn, reg))
+      .any(|&(_, insn)| match insn {
+         Insn::MovReg { rm, .. } => rm == reg,
+         Insn::AddImm { rn, .. } | Insn::Load { rn, .. } => rn == reg,
+         Insn::Store { rt, rn, .. } => rt == reg || rn == reg,
+         _ => pair(insn).is_some_and(|(_, rt, rt2, rn, _)| reg == rt || reg == rt2 || reg == rn),
+      })
 }
 
 /// Every call in `body` with the registers that reach it on every path, from
@@ -900,7 +965,20 @@ pub fn flattened_at(image: &Image<'_>, func: usize) -> Vec<(usize, Insn)> {
       return Vec::new();
    };
    let mut out = Vec::with_capacity(body.len());
+   let span = body.first().map_or(0, |&(pc, _)| pc)..body.last().map_or(0, |&(pc, _)| pc + 4);
+   // Linux builds also leave a function through a tail `b` into an outlined
+   // epilogue (`mov w2, #size; add sp, ..; b memcpy`).
+   let elf = image.format == Format::Elf;
    for (pc, insn) in body {
+      if elf
+         && let Insn::B { target } = insn
+         && !span.contains(&target)
+         && let Some((prefix, tail)) = stub(image, target)
+      {
+         out.extend(prefix.into_iter().map(|insn| (pc, insn)));
+         out.push((pc, tail.map_or(Insn::Ret, |tail| Insn::B { target: tail })));
+         continue;
+      }
       let Some((prefix, tail)) = calls(&[insn]).next().and_then(|target| stub(image, target))
       else {
          out.push((pc, insn));
@@ -914,10 +992,19 @@ pub fn flattened_at(image: &Image<'_>, func: usize) -> Vec<(usize, Insn)> {
 
 /// A stub's instructions before its `b T` (with `T`) or `ret` (without).
 fn stub(image: &Image<'_>, at: usize) -> Option<(Vec<Insn>, Option<usize>)> {
-   const MOST: usize = 6;
+   // Linux arm64 builds outline longer runs, such as a handler setter's
+   // stores, epilogue and `mov w2, #size; b memcpy` in one 9-instruction stub.
+   let elf = image.format == Format::Elf;
+   let most = if elf { 12 } else { 6 };
    let mut prefix = Vec::new();
-   for (_, insn) in arm64::decode_all(image.read(at, MOST * 4)?, at) {
+   let code = image.read(at, most * 4).or_else(|| image.read(at, 6 * 4))?;
+   for (_, insn) in arm64::decode_all(code, at) {
       match insn {
+         // A lone `b` is a linker veneer, which ELF builds past the 128 MB
+         // `bl` reach put in front of far stubs.
+         Insn::B { target } if elf && prefix.is_empty() && target != at => {
+            return stub_behind_veneer(image, target).or(Some((prefix, Some(target))));
+         },
          Insn::B { target } => return Some((prefix, Some(target))),
          Insn::Ret => return Some((prefix, None)),
          Insn::Bl { .. }
@@ -931,6 +1018,15 @@ fn stub(image: &Image<'_>, at: usize) -> Option<(Vec<Insn>, Option<usize>)> {
       }
    }
    None
+}
+
+/// The stub a veneer jumps to, unless that is itself another veneer.
+fn stub_behind_veneer(image: &Image<'_>, at: usize) -> Option<(Vec<Insn>, Option<usize>)> {
+   let first = arm64::decode_all(image.read(at, 4)?, at).next()?.1;
+   if matches!(first, Insn::B { .. }) {
+      return None;
+   }
+   stub(image, at)
 }
 
 /// `stp`/`ldp` of 64-bit registers at a signed offset: `(load, rt, rt2, rn,
@@ -997,7 +1093,7 @@ pub fn message_context_menu(image: &Image<'_>) -> Found<MessageMenu> {
    let message = head
       .windows(3)
       .find_map(pick!(
-         &[Insn::AddImm { rd: 0, rn, imm }, Insn::Other(_), Insn::Bl { .. }]
+         &[Insn::AddImm { rd: 0, rn, imm }, Insn::Other(_) | Insn::Store { .. }, Insn::Bl { .. }]
             if (rn == 0 || rn == input) && (0x20..0x400).contains(&imm) => imm
       ))
       .ok_or("MessageContextMenu message field not found")?;
@@ -1021,12 +1117,19 @@ pub fn message_context_menu(image: &Image<'_>) -> Found<MessageMenu> {
    let with_icon = most_common(icon_calls, 2).ok_or("MenuItem::with_icon not found")?;
 
    // `push` strides by the item size: `mov w9, #size; madd x0, len, x9, ptr`.
+   // Linux takes `w8` and schedules the slot load between the two.
    let push_stride = |func: usize| {
-      flattened(image, func).windows(2).find_map(pick!(
-         &[Insn::MovZ { rd: 9, imm, .. }, Insn::Other(word)]
-            if word & 0xFFE0_8000 == 0x9B00_0000 && (word >> 16) & 31 == 9
-               => usize::try_from(imm).ok()?
-      ))
+      let code = flattened(image, func);
+      code.iter().enumerate().find_map(|(at, &insn)| {
+         let Insn::MovZ { rd, imm, .. } = insn else {
+            return None;
+         };
+         let strides = code[at + 1..].iter().take(3).any(|&next| {
+            matches!(next, Insn::Other(word)
+               if word & 0xFFE0_8000 == 0x9B00_0000 && (word >> 16) & 31 == u32::from(rd))
+         });
+         strides.then(|| usize::try_from(imm).ok()).flatten()
+      })
    };
    let pushes = calls(&body).filter(|&target| push_stride(target).is_some());
    let vec_push = most_common(pushes, 3).ok_or("Vec<MenuItem>::push not found")?;
@@ -1061,13 +1164,16 @@ pub fn message_context_menu(image: &Image<'_>) -> Found<MessageMenu> {
    };
 
    // Each `MenuItem::new::<F>` reaches its core through
-   // `mov x3, x1; mov w1, #0; b core`.
+   // `mov x3, x1; mov w1, #0; b core`, which Linux spells `mov w1, wzr`.
    let mut cores = Vec::new();
    for ctor in sorted(calls(&body).collect::<Vec<_>>()) {
       let code = flattened(image, ctor);
       cores.extend(code.windows(3).filter_map(pick!(
-         &[Insn::MovReg { rd: 3, rm: 1, .. }, Insn::MovZ { rd: 1, imm: 0, .. }, Insn::Bl { target }]
-            => target
+         &[
+            Insn::MovReg { rd: 3, rm: 1, .. },
+            Insn::MovZ { rd: 1, imm: 0, .. } | Insn::MovReg { rd: 1, rm: 31, .. },
+            Insn::Bl { target },
+         ] => target
       )));
    }
    let read_core = |core: usize| -> Option<(usize, MenuLayout)> {
@@ -1597,6 +1703,75 @@ pub fn access_enforced(image: &Image<'_>, read: usize) -> Found<usize> {
    }
 }
 
+/// [`crate::desktop::va_scaler_lookup`] for Linux arm64.
+///
+/// The clip pipeline looks `vapostproc` up through a stub, `adrp x0, name;
+/// add x0, ..; br x8`, with gst's lookup in `x8`. The branch before the call
+/// skips the lookup, and a failed one takes `cbz x0` to the same place:
+/// `tbnz w, #0, skip; ldr x8, [gst, #find]; bl stub; cbz x0, skip`. The skip
+/// becomes `b skip`.
+pub fn va_scaler_lookup(image: &Image<'_>) -> Found<crate::desktop::VaScalerSkip> {
+   const BEFORE: usize = 4;
+   const AFTER: usize = 6;
+   let names = image
+      .find_bytes(b"\0vapostproc\0")
+      .into_iter()
+      .map(|text| text + 1)
+      .collect::<Vec<_>>();
+   // The load sits in the pipeline builder or in a stub it calls.
+   let mut sites = Vec::new();
+   for (load, _) in refs_to(image, &names) {
+      sites.push(load);
+      if let Some((start, end)) = image.function_bounds(load)
+         && end - start <= 4 * 4
+      {
+         sites.extend(refs_to(image, &[start]).into_iter().map(|(call, _)| call));
+      }
+   }
+   let skip_target = |insn: Insn| {
+      match insn {
+         Insn::BCond { target, .. } | Insn::Cbz { target, .. } | Insn::Tbz { target, .. } => {
+            Some(target)
+         },
+         _ => None,
+      }
+   };
+   let mut skips = sorted(
+      sites
+         .into_iter()
+         .filter_map(|site| {
+            let (_, code) = arm64::function(image, site)?;
+            let at = code.iter().position(|&(pc, _)| pc == site)?;
+            let (skip, target) = code[at.saturating_sub(BEFORE)..at]
+               .iter()
+               .rev()
+               .find_map(|&(pc, insn)| skip_target(insn).map(|target| (pc, target)))?;
+            let fails = code[at + 1..code.len().min(at + 1 + AFTER)]
+               .iter()
+               .find_map(|&(_, insn)| {
+                  match insn {
+                     Insn::Cbz {
+                        rt: 0,
+                        nonzero: false,
+                        target,
+                     } => Some(target),
+                     _ => None,
+                  }
+               })?;
+            (fails == target).then_some((skip, target))
+         })
+         .collect(),
+   );
+   skips.dedup();
+   let (at, target) = one("VA scaler lookup", &skips)?;
+   let b = crate::locate::arm64_b(at, target)?;
+   Ok(crate::desktop::VaScalerSkip {
+      at,
+      patch: b.to_le_bytes(),
+      len: 4,
+   })
+}
+
 /// `mov w0, #0; ret`: returns `false` from `pages_under_frame`.
 pub const PAGES_OVER_FRAME: [u8; 8] = [0x00, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6];
 
@@ -1652,11 +1827,56 @@ pub fn pages_under_frame(image: &Image<'_>) -> Found<usize> {
 /// `Ok(())` niche tag on macOS arm64.
 pub fn gateway_send(image: &Image<'_>) -> Found<crate::gateway_send::DesktopGatewaySend> {
    use crate::gateway_send::{
-      ADOPT_ANCHOR,
       DesktopGatewaySend,
-      START_SEND_PANIC,
       START_SEND_SLOT_OFFSET,
       find_sink_slots,
+   };
+
+   let (vtable, start_send_fn, ok_tag) = gateway_sink(image)?;
+   let mut start_send_slots = find_sink_slots(image, start_send_fn);
+   let direct = vtable + START_SEND_SLOT_OFFSET;
+   if !start_send_slots.contains(&direct) {
+      start_send_slots.push(direct);
+   }
+   start_send_slots.sort_unstable();
+
+   Ok(DesktopGatewaySend {
+      start_send_slots,
+      start_send_fn,
+      ok_tag,
+   })
+}
+
+/// [`crate::gateway_send::DesktopGatewayRecv`] on macOS arm64: each function
+/// boxing the `SocketSink` loads the stream's vtable next.
+pub fn gateway_recv(image: &Image<'_>) -> Found<crate::gateway_send::DesktopGatewayRecv> {
+   use crate::gateway_send::{
+      stream_vtable_poll_next,
+      streams,
+   };
+
+   let (sink, ..) = gateway_sink(image)?;
+   let polls = refs_to(image, &[sink])
+      .into_iter()
+      .filter_map(|(site, _)| {
+         let (_, code) = arm64::function(image, site)?;
+         let (_, target) = code
+            .iter()
+            .zip(loaded(&code))
+            .filter(|&(&(at, _), _)| at > site)
+            .find_map(|(_, load)| load.filter(|&(_, target)| target != sink))?;
+         stream_vtable_poll_next(image, target)
+      })
+      .collect();
+   streams(image, polls)
+}
+
+/// `(vtable, start_send, ok_tag)` of the `SocketSink` the gateway connect
+/// function boxes.
+fn gateway_sink(image: &Image<'_>) -> Found<(usize, usize, u64)> {
+   use crate::gateway_send::{
+      ADOPT_ANCHOR,
+      START_SEND_PANIC,
       sink_vtable_start_send,
    };
 
@@ -1664,9 +1884,20 @@ pub fn gateway_send(image: &Image<'_>) -> Found<crate::gateway_send::DesktopGate
       return Err("not a 64-bit image".to_owned());
    }
    let anchor = one("gateway adopt anchor", &image.find_bytes(ADOPT_ANCHOR))?;
-   let (site, _) = one("gateway adopt anchor load", &refs_to(image, &[anchor]))?;
-   let (_, open_code) =
-      arm64::function(image, site).ok_or("gateway connect_adopting has no unwind entry")?;
+   // Linux arm64 loads the anchor twice (the connect and its error path), so
+   // every loading function is read and only one SocketSink vtable may match.
+   let sites = refs_to(image, &[anchor]);
+   if sites.is_empty() {
+      return Err("gateway adopt anchor load matched 0 times".to_owned());
+   }
+   let mut open_code = Vec::new();
+   for (site, _) in sites {
+      let (start, body) =
+         arm64::function(image, site).ok_or("gateway connect_adopting has no unwind entry")?;
+      if open_code.iter().all(|&(at, _)| at != start) {
+         open_code.push((start, body));
+      }
+   }
 
    let panic_addrs = image.find_bytes(START_SEND_PANIC);
    if panic_addrs.is_empty() {
@@ -1674,7 +1905,12 @@ pub fn gateway_send(image: &Image<'_>) -> Found<crate::gateway_send::DesktopGate
    }
 
    let mut matches = Vec::new();
-   for (_, vtable) in loaded(&open_code).into_iter().flatten() {
+   let vtables = open_code
+      .iter()
+      .flat_map(|(_, code)| loaded(code))
+      .flatten()
+      .collect::<Vec<_>>();
+   for (_, vtable) in vtables {
       let Some(start_send) = sink_vtable_start_send(image, vtable) else {
          continue;
       };
@@ -1695,20 +1931,7 @@ pub fn gateway_send(image: &Image<'_>) -> Found<crate::gateway_send::DesktopGate
    }
    matches.sort_unstable();
    matches.dedup_by_key(|&mut (_, start_send, _)| start_send);
-   let (vtable, start_send_fn, ok_tag) = one("SocketSink vtable", &matches)?;
-
-   let mut start_send_slots = find_sink_slots(image, start_send_fn);
-   let direct = vtable + START_SEND_SLOT_OFFSET;
-   if !start_send_slots.contains(&direct) {
-      start_send_slots.push(direct);
-   }
-   start_send_slots.sort_unstable();
-
-   Ok(DesktopGatewaySend {
-      start_send_slots,
-      start_send_fn,
-      ok_tag,
-   })
+   one("SocketSink vtable", &matches)
 }
 
 /// Decodes the `Ok(())` niche discriminant (`u64::MAX - 1` or `u64::MAX`) that
@@ -1921,10 +2144,10 @@ fn arm64_on_mouse_down_shape(
    func: usize,
    interactivity_size: usize,
 ) -> Option<crate::desktop::Dismiss> {
-   let (_, code) = arm64::function(image, func)?;
-   if code.len() > 24 {
+   if arm64::function(image, func)?.1.len() > 24 {
       return None;
    }
+   let code = flattened_at(image, func);
    let vtable = loaded(&code)
       .into_iter()
       .flatten()
@@ -2124,7 +2347,7 @@ pub fn asset_load(image: &Image<'_>) -> Found<usize> {
 }
 
 /// Message header hooks for macOS arm64 (`phoenix.ui.addMessageHeaderDecoration`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MessageHeader {
    /// The author-name wrapper builder called only by the header row builders.
    pub name_producer: usize,
@@ -2159,24 +2382,19 @@ pub fn message_header(image: &Image<'_>) -> Found<MessageHeader> {
       if code.len() > 16 {
          return false;
       }
-      code.windows(2).any(|pair| {
-         matches!(
-            (pair[0].1, pair[1].1),
-            (
-               Insn::Store {
-                  rt: 31,
-                  rn: 31,
-                  offset: 0,
-                  size: 4,
-               },
-               Insn::Store {
-                  rt: 1,
-                  rn: 31,
-                  offset: 8,
-                  size: 8,
-               },
-            )
-         )
+      // Both stores of the child's handle, adjacent on Mach-O builds, and in
+      // either order around a call on ELF builds.
+      let stores = |want: Insn| code.iter().any(|&(_, insn)| insn == want);
+      stores(Insn::Store {
+         rt:     31,
+         rn:     31,
+         offset: 0,
+         size:   4,
+      }) && stores(Insn::Store {
+         rt:     1,
+         rn:     31,
+         offset: 8,
+         size:   8,
       })
    };
 
@@ -2204,9 +2422,23 @@ pub fn message_header(image: &Image<'_>) -> Found<MessageHeader> {
    let child_node = one("header child_node", &sorted(child_nodes))?;
 
    let all: std::collections::HashSet<usize> = builders.iter().copied().collect();
+   // Every builder shares one producer on Mach-O builds. Linux arm64 splits
+   // it into monomorphizations (the cozy and compact headers share one, a
+   // third header builder has its own), so there it takes the one that at
+   // least two builders call, and only builders call.
+   let elf = image.function_starts.is_none();
+   let callees = if elf {
+      builder_callees
+         .iter()
+         .flatten()
+         .copied()
+         .collect::<std::collections::HashSet<_>>()
+   } else {
+      builder_callees[0].clone()
+   };
    let mut producers = Vec::new();
-   for &callee in &builder_callees[0] {
-      if !builder_callees[1..].iter().all(|set| set.contains(&callee)) {
+   for &callee in &callees {
+      if !elf && !builder_callees[1..].iter().all(|set| set.contains(&callee)) {
          continue;
       }
       let Some((_, code)) = arm64::function(image, callee) else {
@@ -2215,13 +2447,17 @@ pub fn message_header(image: &Image<'_>) -> Found<MessageHeader> {
       if code.len() < 32 {
          continue;
       }
-      let callers = loaders(image, &[callee]);
-      if !callers.is_empty()
-         && callers.iter().all(|c| all.contains(c))
-         && builders
-            .iter()
-            .all(|&builder| feeds_child_node(image, builder, callee, child_node))
-      {
+      let producer_callers = loaders(image, &[callee]);
+      let feeds = |builder: &usize| feeds_child_node(image, *builder, callee, child_node);
+      // On ELF the compact builder hands the name on in a way
+      // feeds_child_node doesn't follow, so one builder feeding child_node is
+      // enough there.
+      let fed = if elf {
+         producer_callers.len() >= 2 && producer_callers.iter().any(feeds)
+      } else {
+         !producer_callers.is_empty() && builders.iter().all(feeds)
+      };
+      if fed && producer_callers.iter().all(|c| all.contains(c)) {
          producers.push(callee);
       }
    }
@@ -2417,9 +2653,14 @@ fn feeds_child_node(image: &Image<'_>, builder: usize, producer: usize, child_no
       Stack(usize),
    }
 
-   let Some((_, code)) = arm64::function(image, builder) else {
+   let Some((_, mut code)) = arm64::function(image, builder) else {
       return false;
    };
+   // ELF builds move the producer's result and child_node's argument in
+   // outlined stubs.
+   if image.function_starts.is_none() {
+      code = flattened_at(image, builder);
+   }
    let mut saved = Vec::new();
    for (at, &(_, insn)) in code.iter().enumerate() {
       if insn != (Insn::Bl { target: producer }) {
@@ -2527,11 +2768,17 @@ pub struct MemberRow {
 pub fn member_row(image: &Image<'_>) -> Found<MemberRow> {
    let anchors = image.find_bytes(b"member-{}-{}");
    let func = one("member row", &loaders(image, &anchors))?;
-   let (_, code) = arm64::function(image, func).ok_or("member row unreadable")?;
+   let (_, raw) = arm64::function(image, func).ok_or("member row unreadable")?;
+   // ELF builds move the env setup into outlined stubs.
+   let code = if image.function_starts.is_none() {
+      flattened_at(image, func)
+   } else {
+      raw.clone()
+   };
 
    let template = refs_to(image, &anchors)
       .into_iter()
-      .find_map(|(site, _)| code.iter().position(|&(pc, _)| pc == site))
+      .find_map(|(site, _)| flattened_site(image, &raw, &code, site))
       .ok_or("member row template load not found")?;
    let id_slot = code[template.saturating_sub(8)..template]
       .iter()
@@ -2569,7 +2816,19 @@ pub fn member_row(image: &Image<'_>) -> Found<MemberRow> {
                rn: 31,
                imm: env_base,
             } => {
-               let Some(Insn::Bl { target: closure }) = window.get(i + 1).map(|&(_, x)| x) else {
+               // An outlined stub's moves can sit before the call on ELF
+               // builds, as long as none of them writes `x1`.
+               let mut closure = None;
+               for &(_, next) in window[i + 1..].iter().take(4) {
+                  if let Insn::Bl { target } = next {
+                     closure = Some(target);
+                     break;
+                  }
+                  if leaves(next) || overwrites(next, 1) {
+                     break;
+                  }
+               }
+               let Some(closure) = closure else {
                   continue;
                };
                for &field in &stored_at {
@@ -2592,6 +2851,7 @@ pub fn member_row(image: &Image<'_>) -> Found<MemberRow> {
             {
                break;
             },
+            _ if leaves(step) => break,
             _ => {},
          }
       }
@@ -2601,6 +2861,32 @@ pub fn member_row(image: &Image<'_>) -> Found<MemberRow> {
       func,
       name_closure,
       env_user_id,
+   })
+}
+
+/// Where `site` sits in `code`, [`flattened_at`]'s reading of `raw`. A load
+/// inside a stub sits at the stub's call, as many instructions in as it is
+/// into the stub.
+fn flattened_site(
+   image: &Image<'_>,
+   raw: &[(usize, Insn)],
+   code: &[(usize, Insn)],
+   site: usize,
+) -> Option<usize> {
+   code.iter().position(|&(pc, _)| pc == site).or_else(|| {
+      let (stub, _) = image.function_bounds(site)?;
+      // A stub called twice would give two places for the one load.
+      let calls = raw
+         .iter()
+         .filter(|&&(_, insn)| {
+            matches!(insn, Insn::Bl { target } | Insn::B { target } if target == stub)
+         })
+         .collect::<Vec<_>>();
+      let [&(call, _)] = calls[..] else {
+         return None;
+      };
+      let first = code.iter().position(|&(pc, _)| pc == call)?;
+      Some(first + (site - stub) / 4).filter(|&at| code.get(at).is_some_and(|&(pc, _)| pc == call))
    })
 }
 
@@ -2619,129 +2905,294 @@ fn closure_reads_env_user(image: &Image<'_>, closure: usize, env_off: usize) -> 
    )) else {
       return false;
    };
-   flat.windows(2).any(|pair| {
-      matches!(
-         (pair[0].1, pair[1].1),
-         (
-            Insn::Load {
-               rt: ptr_reg,
-               rn,
-               offset,
-               size: 8,
-            },
+   // The deref can come a few instructions after the load on ELF builds.
+   flat.iter().enumerate().any(|(at, &(_, insn))| {
+      let Insn::Load {
+         rt: ptr_reg,
+         rn,
+         offset,
+         size: 8,
+      } = insn
+      else {
+         return false;
+      };
+      if rn != env_reg || offset != env_off {
+         return false;
+      }
+      for &(_, next) in flat[at + 1..].iter().take(4) {
+         match next {
             Insn::Load {
                rn: deref,
                offset: 0,
                size: 8,
                ..
-            },
-         ) if rn == env_reg && offset == env_off && deref == ptr_reg
-      )
+            } if deref == ptr_reg => return true,
+            _ if overwrites(next, ptr_reg) => return false,
+            _ => {},
+         }
+      }
+      false
    })
 }
 
-/// The DM list's row renderer, its name-box builder, and `Div::child::<AnyElement>`
-/// on macOS arm64.
-#[derive(Clone, Copy, Debug)]
+/// The DM list's row renderer, the call adding its name box, and that call's
+/// `Div::child::<AnyElement>` on arm64.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DmRow {
    pub func:          usize,
-   pub name_box:      usize,
+   /// The `bl` adding the name box's element to the row.
+   pub site:          usize,
    pub div_child_any: usize,
    pub props_some:    usize,
    pub props_user:    usize,
 }
 
-/// Locates [`DmRow`] on macOS arm64.
+/// The frame slot `reg` points at when `code[at]` runs: `add reg, sp|x29,
+/// #off` or `sub reg, x29, #off`.
+fn frame_slot(code: &[(usize, Insn)], at: usize, reg: Reg) -> Option<(Reg, isize)> {
+   for &(_, insn) in code[..at].iter().rev() {
+      match insn {
+         Insn::AddImm { rd, rn: base @ (29 | 31), imm } if rd == reg => {
+            return Some((base, isize::try_from(imm).ok()?));
+         },
+         Insn::Other(word)
+            if word & 0xFFC0_0000 == 0xD100_0000
+               && word & 31 == u32::from(reg)
+               && (word >> 5) & 31 == 29 =>
+         {
+            return Some((29, -isize::try_from((word >> 10) & 0xFFF).ok()?));
+         },
+         _ if overwrites(insn, reg) => return None,
+         _ => {},
+      }
+   }
+   None
+}
+
+/// The call at or after `from` whose return slot holds what `slot` holds at
+/// `code[at]`, directly or copied through `q` registers once.
+fn returned_into(
+   code: &[(usize, Insn)],
+   from: usize,
+   at: usize,
+   slot: (Reg, isize),
+   copied: bool,
+) -> Option<usize> {
+   for index in (from..at).rev() {
+      let insn = code[index].1;
+      if let Insn::Bl { .. } = insn
+         && frame_slot(code, index, 8) == Some(slot)
+      {
+         return Some(index);
+      }
+      let stored = match simd_q(insn) {
+         Some((false, rt, rn, offset)) => Some((rt, rn, offset)),
+         _ => simd_q_pair_store(insn).map(|(rn, offset)| (q_reg(insn), rn, offset)),
+      };
+      if let Some((rt, rn, offset)) = stored
+         && (rn, offset) == slot
+      {
+         if copied {
+            return None;
+         }
+         let (load, source) = code[from..index].iter().enumerate().rev().find_map(
+            |(back, &(_, earlier))| {
+               let (rt_in, rn, offset) = match simd_q(earlier) {
+                  Some((true, rt_in, rn, offset)) => (rt_in, rn, offset),
+                  _ => q_pair_load(earlier)?,
+               };
+               (rt_in == rt).then_some((from + back, (rn, offset)))
+            },
+         )?;
+         return returned_into(code, from, load, source, true);
+      }
+      if let Insn::Store { rn, offset, .. } = insn
+         && isize::try_from(offset).is_ok_and(|offset| (rn, offset) == slot)
+      {
+         return None;
+      }
+   }
+   None
+}
+
+const fn q_reg(insn: Insn) -> Reg {
+   match insn {
+      Insn::Other(word) => (word & 31) as Reg,
+      _ => 31,
+   }
+}
+
+/// `ldp q, q, [rn, #offset]`: `(rt, rn, offset)`.
+const fn q_pair_load(insn: Insn) -> Option<(Reg, Reg, isize)> {
+   let Insn::Other(word) = insn else {
+      return None;
+   };
+   if word & 0xFFC0_0000 != 0xAD40_0000 {
+      return None;
+   }
+   let imm = (((word >> 15) & 0x7F) << 25).cast_signed() >> 25;
+   Some(((word & 31) as Reg, ((word >> 5) & 31) as Reg, imm as isize * 16))
+}
+
+/// The frame slot `code` spills the entry `x1` to: `str x1, [sp, #off]` or
+/// `stur x1, [x29, #-off]`.
+fn spilled_x1(code: &[(usize, Insn)]) -> Option<(Reg, isize)> {
+   code.iter().take(48).find_map(|&(_, insn)| {
+      match insn {
+         Insn::Store { rt: 1, rn: 31, offset, size: 8 } => Some((31, isize::try_from(offset).ok()?)),
+         Insn::Other(word) if word & 0xFFE0_0C1F == 0xF800_0001 && (word >> 5) & 31 == 29 => {
+            Some((29, ((((word >> 12) & 0x1FF) << 23).cast_signed() >> 23) as isize))
+         },
+         _ => None,
+      }
+   })
+}
+
+/// Whether `load` reads the frame slot `slot` into `reg`.
+fn reloads(load: Insn, slot: (Reg, isize), reg: Reg) -> bool {
+   match load {
+      Insn::Load { rt, rn, offset, size: 8 } => {
+         rt == reg && Some((rn, isize::try_from(offset).unwrap_or(-1))) == Some(slot)
+      },
+      Insn::Other(word) if word & 0xFFE0_0C00 == 0xF840_0000 => {
+         let offset = ((((word >> 12) & 0x1FF) << 23).cast_signed() >> 23) as isize;
+         word & 31 == u32::from(reg) && (((word >> 5) & 31) as Reg, offset) == slot
+      },
+      _ => false,
+   }
+}
+
+/// Whether `reg`, loaded at `code[at]`, is later tested as an `Option` tag,
+/// directly or after a spill to the stack.
+fn tested_tag(code: &[(usize, Insn)], at: usize, reg: Reg) -> bool {
+   let tested_within = |from: usize, reg: Reg| {
+      for &(_, insn) in code.iter().skip(from).take(4) {
+         if matches!(insn, Insn::Tbz { rt, bit: 0, .. } | Insn::Cbz { rt, .. } if rt == reg) {
+            return true;
+         }
+         if overwrites(insn, reg) {
+            return false;
+         }
+      }
+      false
+   };
+   if tested_within(at + 1, reg) {
+      return true;
+   }
+   let spill = code.iter().skip(at + 1).take(8).find_map(|&(_, insn)| {
+      match (insn, pair(insn)) {
+         (Insn::Store { rt, rn: 31, offset, size: 8 }, _) if rt == reg => Some(offset),
+         (_, Some((false, rt, _, 31, offset))) if rt == reg => usize::try_from(offset).ok(),
+         (_, Some((false, _, rt2, 31, offset))) if rt2 == reg => usize::try_from(offset + 8).ok(),
+         _ => None,
+      }
+   });
+   let Some(spill) = spill else {
+      return false;
+   };
+   code.iter().enumerate().skip(at + 1).any(|(index, &(_, insn))| {
+      matches!(insn, Insn::Load { rt, rn: 31, offset, size: 8 }
+         if offset == spill && tested_within(index + 1, rt))
+   })
+}
+
+/// The recipient's `Option<UserId>` in the row's props, `(some, user)`: the
+/// pair loaded from the props pointer the row takes in `x1`, whose first word
+/// the row tests as the tag.
+fn dm_props(code: &[(usize, Insn)]) -> Option<(usize, usize)> {
+   let spill = spilled_x1(code)?;
+   code.iter().enumerate().find_map(|(at, &(_, insn))| {
+      let (true, some, _, rn, offset) = pair(insn)? else {
+         return None;
+      };
+      let reloaded = code[at.saturating_sub(4)..at]
+         .iter()
+         .rev()
+         .find_map(|&(_, earlier)| {
+            if reloads(earlier, spill, rn) {
+               Some(true)
+            } else {
+               overwrites(earlier, rn).then_some(false)
+            }
+         })
+         .unwrap_or(false);
+      if !reloaded || !tested_tag(code, at, some) {
+         return None;
+      }
+      let offset = usize::try_from(offset).ok()?;
+      Some((offset, offset + 8))
+   })
+}
+
+/// Locates [`DmRow`] on arm64.
+///
+/// macOS calls the name box (`dm-name-bounds`) from the row (`dm-status`);
+/// Linux inlines it, so its element is the one returned after the id loads.
 pub fn dm_row(image: &Image<'_>) -> Found<DmRow> {
    let box_anchors = image.find_bytes(b"dm-name-bounds");
    let name_box = one("DM name box", &loaders(image, &box_anchors))?;
-   let func = one("DM row", &loaders(image, &[name_box]))?;
-
-   let (_, row_code) = arm64::function(image, func).ok_or("DM row unreadable")?;
-   let (_, box_code) = arm64::function(image, name_box).ok_or("DM name box unreadable")?;
    let status_anchors = image.find_bytes(b"dm-status");
-   let status_at = refs_to(image, &status_anchors)
-      .into_iter()
-      .find_map(|(site, _)| row_code.iter().position(|&(pc, _)| pc == site))
-      .ok_or("DM row does not load dm-status")?;
-
-   let user_slot = row_code[status_at..row_code.len().min(status_at + 10)]
-      .iter()
-      .find_map(pick!(&(_, Insn::Load { rn: 31, offset, size: 8, .. }) => offset))
-      .ok_or("DM recipient user slot not found")?;
-
-   let (props_some, props_user) = row_code
-      .windows(2)
-      .find_map(|w| {
-         let (true, a, b, props_reg, base_off) = pair(w[0].1)? else {
-            return None;
-         };
-         let (false, s1, s2, 31, sp_off) = pair(w[1].1)? else {
-            return None;
-         };
-         if props_reg == 31 || base_off < 0 || sp_off < 0 {
-            return None;
-         }
-         let base_off = usize::try_from(base_off).ok()?;
-         let sp_off = usize::try_from(sp_off).ok()?;
-         if sp_off == user_slot && s1 == b && s2 == a {
-            Some((base_off, base_off + 8))
-         } else if sp_off == user_slot && s1 == a && s2 == b {
-            Some((base_off + 8, base_off))
-         } else {
-            None
-         }
-      })
-      .ok_or("DM props Option<UserId> layout not decoded")?;
-
-   let box_callees: std::collections::HashSet<usize> = box_code
-      .iter()
-      .filter_map(pick!(&(_, Insn::Bl { target }) => target))
-      .collect();
-   let call_at = row_code
-      .iter()
-      .position(|&(_, insn)| insn == Insn::Bl { target: name_box })
-      .ok_or("DM name box call not found")?;
-   let div_child_cands = sorted(
-      row_code[call_at + 1..(call_at + 40).min(row_code.len())]
+   let loads_status = |func: usize| {
+      refs_to(image, &status_anchors)
          .iter()
-         .filter_map(|&(_, insn)| {
-            let Insn::Bl { target } = insn else {
-               return None;
-            };
-            if !box_callees.contains(&target) {
-               return None;
-            }
-            let (_, body) = arm64::function(image, target)?;
-            let saves_x0 = body.iter().take(10).any(|&(_, i)| {
-               matches!(
-                  i,
-                  Insn::MovReg {
-                     rm: 0,
-                     wide: true,
-                     ..
-                  }
-               )
-            });
-            let saves_x8 = body.iter().take(10).any(|&(_, i)| {
-               matches!(
-                  i,
-                  Insn::MovReg {
-                     rm: 8,
-                     wide: true,
-                     ..
-                  }
-               )
-            });
-            (body.len() <= 64 && saves_x0 && saves_x8).then_some(target)
-         })
-         .collect(),
-   );
-   let div_child_any = one("DM Div::child<AnyElement>", &div_child_cands)?;
+         .any(|&(site, _)| image.function_containing(site) == Some(func))
+   };
+   let box_code = flattened_at(image, name_box);
+   let caller_code;
+   let (func, row_code, anchor) = if loads_status(name_box) {
+      let anchor = refs_to(image, &box_anchors)
+         .iter()
+         .find_map(|&(site, _)| box_code.iter().position(|&(pc, _)| pc == site))
+         .ok_or("DM name box load not found")?;
+      (name_box, &box_code[..], anchor)
+   } else {
+      let func = one("DM row", &loaders(image, &[name_box]))?;
+      caller_code = flattened_at(image, func);
+      let anchor = caller_code
+         .iter()
+         .position(|&(_, insn)| insn == Insn::Bl { target: name_box })
+         .ok_or("DM name box call not found")?;
+      (func, &caller_code[..], anchor)
+   };
+   if !loads_status(func) {
+      return Err("DM row does not load dm-status".to_owned());
+   }
+
+   let (props_some, props_user) =
+      dm_props(row_code).ok_or("DM props Option<UserId> layout not decoded")?;
+
+   // `Div::child::<AnyElement>` keeps `x0` and `x8`, converts the child, and
+   // the name box adds its own children with it.
+   let is_child = |target: usize| {
+      arm64::function(image, target).is_some_and(|(_, body)| {
+         let head = || body.iter().take(10);
+         body.len() <= 64
+            && head().any(|&(_, insn)| matches!(insn, Insn::MovReg { rm: 0, wide: true, .. }))
+            && head().any(|&(_, insn)| matches!(insn, Insn::MovReg { rm: 8, wide: true, .. }))
+      })
+   };
+   let in_box = |target: usize, end: usize| {
+      let inner = if func == name_box { &box_code[anchor..end] } else { &box_code[..] };
+      inner.iter().any(|&(_, insn)| insn == Insn::Bl { target })
+   };
+   let (site, div_child_any) = row_code
+      .iter()
+      .enumerate()
+      .skip(anchor + 1)
+      .take(400)
+      .find_map(|(at, &(pc, insn))| {
+         let Insn::Bl { target } = insn else {
+            return None;
+         };
+         let slot = frame_slot(row_code, at, 1)?;
+         returned_into(row_code, anchor, at, slot, false)?;
+         (is_child(target) && in_box(target, at)).then_some((pc, target))
+      })
+      .ok_or("DM name child call not found")?;
 
    Ok(DmRow {
       func,
-      name_box,
+      site,
       div_child_any,
       props_some,
       props_user,
@@ -2785,18 +3236,25 @@ fn arm64_into_any(image: &Image<'_>, type_name: &[u8]) -> Found<(usize, usize)> 
       if code.len() > 64 {
          continue;
       }
-      let size = code.windows(2).find_map(|pair| {
-         match (pair[0].1, pair[1].1) {
-            (
+      // Linux schedules a store between the size and the memcpy call.
+      let size = code.windows(3).find_map(|window| {
+         let (_, Insn::Bl { .. }) = window[2] else {
+            return None;
+         };
+         window[..2].iter().rev().find_map(|&(_, insn)| {
+            match insn {
                Insn::MovZ {
                   rd: 2,
                   imm,
                   wide: false,
+               } => {
+                  usize::try_from(imm)
+                     .ok()
+                     .filter(|&s| (0x40..0x2000).contains(&s))
                },
-               Insn::Bl { .. },
-            ) => usize::try_from(imm).ok().filter(|&s| (0x40..0x2000).contains(&s)),
-            _ => None,
-         }
+               _ => None,
+            }
+         })
       });
       if let Some(size) = size {
          found.push((func, size));
@@ -2907,6 +3365,12 @@ pub fn modal(
    let (modal_footer_button, vec_push_any, footer) = one("Modal::footer_button", &sorted(footers))?;
 
    let mut div_any_targets = vec![div_into_any];
+   // `flattened_at` skips the veneer ELF puts before `Div::into_any`.
+   if let Some((_, code)) = arm64::function(image, div_into_any)
+      && let [(_, Insn::B { target })] = code[..]
+   {
+      div_any_targets.push(target);
+   }
    for (site, _) in refs_to(image, &[div_into_any]) {
       if let Some((s, code)) = arm64::function(image, site)
          && code.len() == 1
@@ -2955,31 +3419,37 @@ pub fn modal(
 
    let carousel_bytes = b"game-server-shop-carousel";
    let carousel = one("game-server-shop-carousel", &image.find_bytes(carousel_bytes))?;
-   let (carousel_site, _) = one("game-server-shop-carousel load", &refs_to(image, &[carousel]))?;
-   let (carousel_fn, _) = image
-      .function_bounds(carousel_site)
-      .ok_or("game-server-shop-carousel caller has no bounds")?;
-   let carousel_flat = flattened_at(image, carousel_fn);
-   let at = carousel_flat
-      .iter()
-      .position(|&(pc, _)| pc == carousel_site)
-      .ok_or("carousel load not in function")?;
-   let div_id = carousel_flat[at + 1..(at + 20).min(carousel_flat.len())]
-      .windows(2)
-      .find_map(|pair| {
-         match (pair[0].1, pair[1].1) {
-            (
-               Insn::MovZ {
-                  rd: 2,
-                  imm,
-                  wide: false,
-               },
-               Insn::Bl { target },
-            ) if imm == u64::try_from(carousel_bytes.len()).unwrap_or(0) => Some(target),
-            _ => None,
-         }
-      })
-      .ok_or("Div::id call after carousel anchor not found")?;
+   // Linux also loads the id as a bare string (`mov w1, #len`) elsewhere.
+   let mut div_ids = Vec::new();
+   for (carousel_site, _) in refs_to(image, &[carousel]) {
+      let Some((carousel_fn, _)) = image.function_bounds(carousel_site) else {
+         continue;
+      };
+      let carousel_flat = flattened_at(image, carousel_fn);
+      let Some(at) = carousel_flat
+         .iter()
+         .position(|&(pc, _)| pc == carousel_site)
+      else {
+         continue;
+      };
+      let call = carousel_flat[at + 1..(at + 20).min(carousel_flat.len())]
+         .windows(2)
+         .find_map(|pair| {
+            match (pair[0].1, pair[1].1) {
+               (
+                  Insn::MovZ {
+                     rd: 2,
+                     imm,
+                     wide: false,
+                  },
+                  Insn::Bl { target },
+               ) if imm == u64::try_from(carousel_bytes.len()).unwrap_or(0) => Some(target),
+               _ => None,
+            }
+         });
+      div_ids.extend(call);
+   }
+   let div_id = one("Div::id call after carousel anchor", &sorted(div_ids))?;
    let (_, div_id_code) = arm64::function(image, div_id).ok_or("Div::id unreadable")?;
    if !div_id_code
       .iter()
@@ -3094,11 +3564,41 @@ fn arm64_modal_subtitle(image: &Image<'_>, modal_new: usize, size: usize) -> Fou
 
    let mut setters = Vec::new();
    for func in funcs {
-      let Some((_, code)) = arm64::function(image, func) else {
-         continue;
+      let code = flattened_at(image, func);
+      // Linux checks the old tag in a shared helper (`add x0, x0, #off; bl`).
+      let checks_tag = |target: usize| {
+         arm64::function(image, target).is_some_and(|(_, body)| {
+            matches!(
+               body[..],
+               [
+                  (_, Insn::Load { rt, rn: 0, offset: 0, size: 1 }),
+                  (_, Insn::CmpImm { rn, imm: 0xFF, wide: false }),
+                  ..
+               ] if rt == rn
+            )
+         })
       };
-      let field = code.windows(2).find_map(|pair| {
-         match (pair[0].1, pair[1].1) {
+      let field = code.windows(2).enumerate().find_map(|(at, pair)| {
+         let offset = match (pair[0].1, pair[1].1) {
+            // An inlined helper reads the tag at the caller's `add x0, x0, #off`.
+            (
+               Insn::Load {
+                  rt,
+                  rn: 0,
+                  offset: 0,
+                  size: 1,
+               },
+               Insn::CmpImm {
+                  rn,
+                  imm: 0xFF,
+                  wide: false,
+               },
+            ) if rt == rn
+               && let Some(&(_, Insn::AddImm { rd: 0, rn: 0, imm })) =
+                  at.checked_sub(1).and_then(|prev| code.get(prev)) =>
+            {
+               imm
+            },
             (
                Insn::Load {
                   rt,
@@ -3111,9 +3611,11 @@ fn arm64_modal_subtitle(image: &Image<'_>, modal_new: usize, size: usize) -> Fou
                   imm: 0xFF,
                   wide: false,
                },
-            ) if rt == rn && offset + 24 <= size => Some(offset),
-            _ => None,
-         }
+            ) if rt == rn => offset,
+            (Insn::AddImm { rd: 0, rn: 0, imm }, Insn::Bl { target }) if checks_tag(target) => imm,
+            _ => return None,
+         };
+         Some(offset).filter(|&offset| offset + 24 <= size)
       });
       let Some(field) = field else {
          continue;
@@ -3208,25 +3710,26 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
    let (_, down_code) =
       arm64::function(image, entity_downgrade).ok_or("entity_downgrade unreadable")?;
    let weak_ptr = down_code
-      .windows(2)
-      .find_map(|pair| {
-         match (pair[0].1, pair[1].1) {
-            (
-               Insn::Load {
-                  rt,
-                  rn: 0,
-                  offset,
-                  size: 8,
-               },
-               Insn::Other(w),
-            ) if w & 0xFFFF_FC1F == 0xB100_041F
-               && ((w >> 5) & 31) == u32::from(rt)
-               && offset + 8 <= layout::ENTITY =>
-            {
-               Some(offset)
-            },
-            _ => None,
-         }
+      .iter()
+      .enumerate()
+      .find_map(|(at, &(_, insn))| {
+         let Insn::Load {
+            rt,
+            rn: 0,
+            offset,
+            size: 8,
+         } = insn
+         else {
+            return None;
+         };
+         let checks_dangling = down_code[at + 1..]
+            .iter()
+            .take(5)
+            .take_while(|&&(_, insn)| !overwrites(insn, rt))
+            .any(|&(_, insn)| {
+               matches!(insn, Insn::Other(w) if w & 0xFFFF_FC1F == 0xB100_041F && ((w >> 5) & 31) == u32::from(rt))
+            });
+         (checks_dangling && offset + 8 <= layout::ENTITY).then_some(offset)
       })
       .ok_or("WeakEntity Weak offset not found in entity_downgrade")?;
 
@@ -3238,19 +3741,28 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
    let c_set: std::collections::HashSet<usize> = set_c.iter().copied().collect();
 
    let app_entities_of = |func: usize| -> Option<(usize, usize)> {
-      let (_, code) = arm64::function(image, func)?;
+      let code = flattened_at(image, func);
       let head = &code[..code.len().min(16)];
-      head.windows(3).find_map(|w| {
-         match (w[0].1, w[1].1, w[2].1) {
-            (
-               Insn::AddImm {
-                  rd: 0,
-                  rn: 1,
-                  imm: entities,
-               },
-               Insn::MovReg { rd: 1, .. },
-               Insn::Bl { target },
-            ) if entities < 0x100 => Some((entities, target)),
+      let keeps_sret = head.iter().any(|&(_, insn)| {
+         matches!(insn, Insn::MovReg { rd: 19..=28, rm: 8, wide: true })
+      });
+      if !keeps_sret {
+         return None;
+      }
+      head.iter().enumerate().find_map(|(at, &(_, insn))| {
+         let Insn::AddImm {
+            rd: 0,
+            rn: 1,
+            imm: entities,
+         } = insn
+         else {
+            return None;
+         };
+         let call = head[at + 1..].iter().take(3).position(|&(_, insn)| overwrites(insn, 0))?;
+         let args = &head[at + 1..at + 1 + call];
+         let sets_id = args.iter().any(|&(_, insn)| matches!(insn, Insn::MovReg { rd: 1, .. }));
+         match head[at + 1 + call].1 {
+            Insn::Bl { target } if entities < 0x100 && sets_id => Some((entities, target)),
             _ => None,
          }
       })
@@ -3282,8 +3794,7 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
    let text_get = clear_winner("FieldState text_get", &ranked_get, 2)?;
    let (app_entities, entity_map_get) =
       app_entities_of(text_get).ok_or("App entity map offset not found in text_get")?;
-   let (_, text_get_code) = arm64::function(image, text_get).ok_or("text_get unreadable")?;
-   let text_get_callees: std::collections::HashSet<usize> = text_get_code
+   let text_get_callees: std::collections::HashSet<usize> = flattened_at(image, text_get)
       .iter()
       .filter_map(pick!(&(_, Insn::Bl { target }) => target))
       .collect();
@@ -3291,9 +3802,7 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
    let rts_len = u64::try_from(RICH_TEXT_STATE.len()).unwrap_or(0);
    let mut sv_hits = Vec::new();
    for &func in &set_c {
-      let Some((_, code)) = arm64::function(image, func) else {
-         continue;
-      };
+      let code = flattened_at(image, func);
       let fn_calls: Vec<(usize, usize)> = code
          .iter()
          .enumerate()
@@ -3306,7 +3815,7 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
       {
          continue;
       }
-      let takes_cx_in_x4 = code.iter().take(10).any(|&(_, i)| {
+      let takes_cx_in_x4 = code.iter().take(12).any(|&(_, i)| {
          matches!(
             i,
             Insn::MovReg {
@@ -3402,10 +3911,20 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
             &(_, Insn::MovReg { rd, rm: 8, wide: true }) if (19..=28).contains(&rd) => rd
          ))
          .unwrap_or(19);
-      let entity = code[at.saturating_sub(3)..at]
+      let x8_setup = code[at.saturating_sub(3)..at]
          .iter()
          .rev()
-         .find_map(pick!(&(_, Insn::AddImm { rd: 8, rn: 8, imm }) => imm));
+         .find_map(pick!(&(_, Insn::AddImm { rd: 8, rn, imm }) => (rn, imm)));
+      // Linux arm64 clones into a stack temporary and moves it into the field
+      // with one `stp q, q`.
+      let entity = match x8_setup {
+         Some((8, imm)) => Some(imm),
+         Some((31, _)) => code[at + 1..].iter().find_map(|&(_, insn)| {
+            let (rn, off) = simd_q_pair_store(insn)?;
+            usize::try_from(off).ok().filter(|_| rn == sret_reg)
+         }),
+         _ => None,
+      };
       let Some(entity) = entity else {
          continue;
       };
@@ -3481,40 +4000,78 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
 }
 
 fn arm64_field_state_new(image: &Image<'_>) -> Found<(usize, usize, usize, [usize; 3])> {
-   const SINGLE_PREFIX: [u8; 16] = [
-      0xE3, 0x03, 0x01, 0xAA, // mov x3, x1
-      0xE2, 0x03, 0x00, 0xAA, // mov x2, x0
-      0xE0, 0x03, 0x08, 0xAA, // mov x0, x8
-      0x01, 0x00, 0x80, 0x52, // mov w1, #0
-   ];
    const MULTI_PREFIX: [u8; 16] = [
       0xE3, 0x03, 0x01, 0xAA, // mov x3, x1
       0xE2, 0x03, 0x00, 0xAA, // mov x2, x0
       0xE0, 0x03, 0x08, 0xAA, // mov x0, x8
       0x21, 0x00, 0x80, 0x52, // mov w1, #1
    ];
-   let tail_target = |at: usize| -> Option<usize> {
+   let thunk = |at: usize| -> Option<(bool, usize)> {
       if !image.is_function(at) {
          return None;
       }
-      let word = image.read_u32(at + 16)?;
-      match arm64::decode(word, at + 16) {
-         Insn::B { target } => Some(target),
+      let [
+         Insn::MovReg {
+            rd: 3,
+            rm: 1,
+            wide: true,
+         },
+         Insn::MovReg {
+            rd: 2,
+            rm: 0,
+            wide: true,
+         },
+         Insn::MovReg {
+            rd: 0,
+            rm: 8,
+            wide: true,
+         },
+         flag,
+         Insn::B { target },
+      ] = decoded(image, at, 5)[..]
+      else {
+         return None;
+      };
+      match flag {
+         Insn::MovZ {
+            rd: 1,
+            imm: 1,
+            wide: false,
+         } => Some((true, target)),
+         Insn::MovZ {
+            rd: 1,
+            imm: 0,
+            wide: false,
+         }
+         | Insn::MovReg {
+            rd: 1,
+            rm: 31,
+            wide: false,
+         } => Some((false, target)),
          _ => None,
       }
    };
-   let multis: HashMap<usize, usize> = image
-      .find_bytes(&MULTI_PREFIX)
-      .into_iter()
-      .filter_map(|at| Some((tail_target(at)?, at)))
-      .collect();
+   let inners: Vec<usize> = sorted(
+      image
+         .find_bytes(&MULTI_PREFIX)
+         .into_iter()
+         .filter_map(|at| pick!(in thunk(at)?, (true, inner) => inner))
+         .collect(),
+   );
 
    let mut pairs = Vec::new();
-   for single in image.find_bytes(&SINGLE_PREFIX) {
-      let Some(inner) = tail_target(single) else {
-         continue;
-      };
-      let Some(&multi) = multis.get(&inner) else {
+   for inner in inners {
+      let thunks = refs_to(image, &[inner])
+         .into_iter()
+         .filter_map(|(site, _)| {
+            let at = site.checked_sub(16)?;
+            thunk(at).filter(|&(_, target)| target == inner).map(|(multiline, _)| (multiline, at))
+         })
+         .collect::<Vec<_>>();
+      let (Some(single), Some(multi)) = (
+         thunks.iter().find_map(|&(multiline, at)| (!multiline).then_some(at)),
+         thunks.iter().find_map(|&(multiline, at)| multiline.then_some(at)),
+      ) else {
          continue;
       };
       let Some((_, code)) = arm64::function(image, inner) else {
@@ -3524,41 +4081,94 @@ fn arm64_field_state_new(image: &Image<'_>) -> Found<(usize, usize, usize, [usiz
          .iter()
          .position(|&(_, insn)| insn == Insn::Ret)
          .unwrap_or(code.len());
-      let slots = code[..ret].windows(4).rev().find_map(|w| {
-         match (w[0].1, w[1].1, w[2].1, w[3].1) {
-            (
-               Insn::MovZ {
-                  rd,
-                  imm: 0xFF,
-                  wide: false,
-               },
-               Insn::Store {
-                  rt: t1,
-                  rn: b1,
-                  offset: o1,
-                  size: 1,
-               },
-               Insn::Store {
-                  rt: t2,
-                  rn: b2,
-                  offset: o2,
-                  size: 1,
-               },
-               Insn::Store {
-                  rt: t3,
-                  rn: b3,
-                  offset: o3,
-                  size: 1,
-               },
-            ) if t1 == rd && t2 == rd && t3 == rd && b1 == b2 && b2 == b3 => Some([o1, o2, o3]),
-            _ => None,
-         }
-      });
+      let tail_callee = code[..ret]
+         .iter()
+         .rev()
+         .find_map(pick!(&(_, Insn::Bl { target }) => target))
+         .and_then(|target| arm64::function(image, target));
+      let slots = arm64_none_slots(&code)
+         .or_else(|| tail_callee.and_then(|(_, callee)| arm64_none_slots(&callee)));
       if let Some(slots) = slots {
          pairs.push((single, multi, inner, slots));
       }
    }
    one("FieldState::new thunks", &pairs)
+}
+
+/// The three `Option` slots `FieldState::new` stores `0xFF` into.
+fn arm64_none_slots(code: &[(usize, Insn)]) -> Option<[usize; 3]> {
+   let ret = code
+      .iter()
+      .position(|&(_, insn)| insn == Insn::Ret)
+      .unwrap_or(code.len());
+   code[..ret].windows(3).enumerate().rev().find_map(|(at, w)| {
+      let (
+         Insn::Store {
+            rt,
+            rn,
+            offset: o1,
+            size: 1,
+         },
+         Insn::Store {
+            rt: t2,
+            rn: b2,
+            offset: o2,
+            size: 1,
+         },
+         Insn::Store {
+            rt: t3,
+            rn: b3,
+            offset: o3,
+            size: 1,
+         },
+      ) = (w[0].1, w[1].1, w[2].1)
+      else {
+         return None;
+      };
+      let feeder = code[..at].iter().rev().take(3).find(|&&(_, insn)| overwrites(insn, rt))?;
+      let none = Insn::MovZ {
+         rd: rt,
+         imm: 0xFF,
+         wide: false,
+      };
+      (feeder.1 == none && t2 == rt && t3 == rt && b2 == rn && b3 == rn)
+         .then_some([o1, o2, o3])
+   })
+}
+
+/// Whether `insns` add one to a counter at `[x0 + 0x100..]` of `App`, with
+/// argument moves allowed between the load and the add (Linux arm64).
+fn arm64_bumps_app(insns: &[(usize, Insn)]) -> bool {
+   insns.iter().enumerate().any(|(at, &(_, insn))| {
+      let Insn::Load {
+         rt: 8,
+         rn: 0,
+         offset,
+         size: 8,
+      } = insn
+      else {
+         return false;
+      };
+      let rest = &insns[at + 1..];
+      let Some(add) = rest.iter().take(6).position(|&(_, insn)| overwrites(insn, 8)) else {
+         return false;
+      };
+      offset >= 0x100
+         && rest[add].1
+            == Insn::AddImm {
+               rd: 8,
+               rn: 8,
+               imm: 1,
+            }
+         && rest.get(add + 1).map(|&(_, insn)| insn)
+            == Some(Insn::Store {
+               rt: 8,
+               rn: 0,
+               offset,
+               size: 8,
+            })
+         && !rest[..add].iter().any(|&(_, insn)| overwrites(insn, 0))
+   })
 }
 
 fn arm64_pick_cx_new(
@@ -3567,33 +4177,6 @@ fn arm64_pick_cx_new(
    inner: usize,
    name: &str,
 ) -> Found<(usize, usize, usize, usize)> {
-   let has_app_bump = |insns: &[(usize, Insn)]| {
-      insns.windows(3).any(|w| {
-         matches!(
-            (w[0].1, w[1].1, w[2].1),
-            (
-               Insn::Load {
-                  rt: 8,
-                  rn: 0,
-                  offset: o1,
-                  size: 8,
-               },
-               Insn::AddImm {
-                  rd: 8,
-                  rn: 8,
-                  imm: 1,
-               },
-               Insn::Store {
-                  rt: 8,
-                  rn: 0,
-                  offset: o2,
-                  size: 8,
-               },
-            ) if o1 == o2 && o1 >= 0x100
-         )
-      })
-   };
-
    let mut matches = Vec::new();
    for func in loaders(image, &[ctor]) {
       let Some((start, end)) = image.function_bounds(func) else {
@@ -3604,55 +4187,76 @@ fn arm64_pick_cx_new(
       }
       let flat = flattened_at(image, func);
       let head_len = flat.len().min(24);
-      let bumps_app = has_app_bump(&flat[..head_len])
+      let bumps_app = arm64_bumps_app(&flat[..head_len])
          || flat[..head_len]
             .iter()
             .find_map(pick!(&(_, Insn::Bl { target }) => arm64::function(image, target).map(|(_, body)| body)?))
-            .is_some_and(|body| body.len() <= 12 && has_app_bump(&body));
+            .is_some_and(|body| body.len() <= 12 && arm64_bumps_app(&body));
       if !bumps_app {
          continue;
       }
-      let fn_calls: Vec<usize> = flat
+      let call_target = |insn: Insn| pick!(in insn, Insn::Bl { target } | Insn::B { target } => target);
+      let Some(ctor_at) = flat
          .iter()
-         .filter_map(pick!(&(_, Insn::Bl { target } | Insn::B { target }) => target))
-         .collect();
-      let Some(pos) = fn_calls.iter().position(|&c| c == ctor || c == inner) else {
+         .position(|&(_, insn)| call_target(insn).is_some_and(|c| c == ctor || c == inner))
+      else {
          continue;
       };
-      if pos < 4 || pos + 1 >= fn_calls.len() {
+      let before = flat[..ctor_at]
+         .iter()
+         .filter_map(|&(_, insn)| call_target(insn))
+         .collect::<Vec<_>>();
+      let pos = before.len();
+      if pos < 4 {
          continue;
       }
-      let entity_clone = fn_calls[pos - 3];
-      let entity_downgrade = fn_calls[pos - 1];
-      let weak_drop = fn_calls[pos + 1];
+      // `(out, app, window)`: monomorphs whose closure captures a third argument
+      // keep `x2`, and the runtime can't call those.
+      if reads_before_write(&flat[..ctor_at], 2) {
+         continue;
+      }
+      let entity_clone = before[pos - 3];
+      let entity_downgrade = before[pos - 1];
+      let after = &flat[ctor_at + 1..];
+      let calls_after = after
+         .iter()
+         .enumerate()
+         .filter_map(|(at, &(_, insn))| Some((at, call_target(insn)?)));
+      let weak_drop = calls_after.enumerate().find_map(|(skipped, (at, target))| {
+         let frees_weak = matches!(
+            after[at.checked_sub(1)?].1,
+            Insn::AddImm {
+               rd: 0,
+               imm: 0x10,
+               ..
+            }
+         ) && after[at.saturating_sub(3)..at - 1]
+            .iter()
+            .any(|&(_, insn)| matches!(insn, Insn::MovZ { imm: 1, .. }));
+         frees_weak.then_some((skipped, target))
+      });
+      let Some((skipped, weak_drop)) = weak_drop else {
+         continue;
+      };
       let down_ok = arm64::function(image, entity_downgrade).is_some_and(|(_, body)| {
-         body.len() <= 20
+         body.len() <= 32
             && body
                .iter()
                .any(|&(_, i)| matches!(i, Insn::Other(w) if w & 0xFFFF_FC1F == 0xB100_041F))
       });
-      let weak_ok = flat.windows(3).any(|w| {
-         matches!(
-            (w[0].1, w[1].1, w[2].1),
-            (
-               Insn::MovZ { imm: 1, .. },
-               Insn::AddImm {
-                  rd: 0,
-                  imm: 0x10,
-                  ..
-               },
-               Insn::Bl { target } | Insn::B { target },
-            ) if target == weak_drop
-         )
-      });
-      if down_ok && weak_ok {
-         matches.push((func, entity_clone, entity_downgrade, weak_drop));
+      if down_ok {
+         matches.push((skipped, func, entity_clone, entity_downgrade, weak_drop));
       }
    }
-   matches.sort_by_key(|&(func, ..)| func);
+   // A builder that drops the weak handle right after the constructor sets no
+   // props in between.
+   matches.sort_unstable();
    matches
       .into_iter()
       .next()
+      .map(|(_, func, entity_clone, entity_downgrade, weak_drop)| {
+         (func, entity_clone, entity_downgrade, weak_drop)
+      })
       .ok_or_else(|| format!("{name} not found"))
 }
 
@@ -3827,8 +4431,10 @@ pub fn scale_fade(image: &Image<'_>) -> Found<crate::desktop::ScaleFade> {
    let caller_loc = loads[call_at.saturating_sub(8)..call_at]
       .iter()
       .rev()
-      .find_map(|load| load.and_then(pick!((1, addr) => addr)))
-      .ok_or("ScaleFade caller_loc (x1) not found")?;
+      .find_map(|load| load.and_then(pick!((1, addr) => addr)));
+   if caller_loc.is_none() && reads_before_write(&flattened_at(image, into_any), 1) {
+      return Err("ScaleFade caller_loc (x1) not found".to_owned());
+   }
 
    let mut clamped_fp = [false; 32];
    for &(_, insn) in &body[..call_at] {
@@ -3863,6 +4469,12 @@ pub fn scale_fade(image: &Image<'_>) -> Found<crate::desktop::ScaleFade> {
             adrp_page[r] = Some(page);
             imm_val[r] = None;
             ptr_reg[r] = None;
+         },
+         Insn::Adr { rd, target } => {
+            let r = usize::from(rd);
+            ptr_reg[r] = Some(target);
+            adrp_page[r] = None;
+            imm_val[r] = None;
          },
          Insn::AddImm { rd, rn, imm } => {
             let r = usize::from(rd);
@@ -4125,3 +4737,4 @@ mod tests {
       assert!(request_layout_in(&decode_words(&words)).is_err());
    }
 }
+

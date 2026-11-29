@@ -194,15 +194,15 @@ pub fn install(image: &Image<'static>) {
    // Without it, decorations show their text instead of icons.
    gpui::locate_svg(image);
    if !crate::X86_CODE {
-      #[cfg(target_os = "macos")]
+      #[cfg(arm64_desktop)]
       arm64::install(image);
       return;
    }
-   match desktop::member_row(image) {
+   match crate::located::get("desktop::member_row", || desktop::member_row(image)) {
       Ok(row) => install_name(image, &row.name),
       Err(err) => log::warn!("desktop members: {err}, skipping"),
    }
-   match desktop::dm_row(image) {
+   match crate::located::get("desktop::dm_row", || desktop::dm_row(image)) {
       Ok(row) => install_dm(image, &row),
       Err(err) => log::warn!("desktop members: {err}, skipping the DM list"),
    }
@@ -361,7 +361,7 @@ fn lines_for(user_id: u64) -> Option<Vec<gpui::Piece>> {
    (!lines.is_empty()).then_some(lines)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(arm64_desktop)]
 mod arm64 {
    use std::cell::Cell;
 
@@ -384,24 +384,21 @@ mod arm64 {
       *mut c_void,
       *mut c_void,
    ) -> *mut c_void;
-   type DmNameBoxFn =
-      unsafe extern "C" fn(*mut c_void, usize, usize, usize, usize, usize, usize) -> *mut c_void;
 
    static ORIG_MEMBER_NAME: OnceLock<NameChildFn> = OnceLock::new();
    static MEMBER_ENV_USER_ID: AtomicUsize = AtomicUsize::new(0);
 
    static ORIG_DM_ROW: OnceLock<DmRowFn> = OnceLock::new();
-   static ORIG_DM_NAME_BOX: OnceLock<DmNameBoxFn> = OnceLock::new();
    static ORIG_DIV_CHILD_ANY: OnceLock<NameChildFn> = OnceLock::new();
+   static DM_NAME_RETURN: AtomicUsize = AtomicUsize::new(0);
    static DM_PROPS_SOME: AtomicUsize = AtomicUsize::new(0);
    static DM_PROPS_USER: AtomicUsize = AtomicUsize::new(0);
 
    thread_local! {
       static ACTIVE_DM_USER: Cell<u64> = const { Cell::new(0) };
-      static LAST_DM_NAME_PTR: Cell<usize> = const { Cell::new(0) };
    }
 
-   /// Hooks the member name closure and the DM row name box on macOS arm64.
+   /// Hooks the member name closure and the DM row's name child on arm64.
    pub fn install(image: &Image<'static>) {
       match phoenix_sigs::macos::member_row(image) {
          Ok(row) => install_member(image, row),
@@ -437,8 +434,10 @@ mod arm64 {
    fn install_dm(image: &Image<'static>, row: phoenix_sigs::macos::DmRow) {
       DM_PROPS_SOME.store(row.props_some, Ordering::Release);
       DM_PROPS_USER.store(row.props_user, Ordering::Release);
+      DM_NAME_RETURN.store(row.site + 4, Ordering::Release);
       // SAFETY: called from `prepare` before Discord threads run; each detour
-      // matches its target's x86-style sret ABI.
+      // matches its target's x86-style sret ABI, `div_child_any_detour` with
+      // the return address after `Div::child`'s two arguments.
       let hooked = unsafe {
          let Some(orig_row) = crate::hook_sret::<DmRowFn>(
             image,
@@ -449,31 +448,26 @@ mod arm64 {
             return;
          };
          let _ = ORIG_DM_ROW.set(orig_row);
-         let Some(orig_box) = crate::hook_sret::<DmNameBoxFn>(
-            image,
-            row.name_box,
-            dm_name_box_detour as *const () as usize,
-            "desktop members: DM name box hook failed",
-         ) else {
-            return;
-         };
-         let _ = ORIG_DM_NAME_BOX.set(orig_box);
-         let Some(orig_child) = crate::hook_sret::<NameChildFn>(
-            image,
+         match image.hook_sret_entry(
             row.div_child_any,
             div_child_any_detour as *const () as usize,
-            "desktop members: DM child hook failed",
-         ) else {
-            return;
-         };
-         let _ = ORIG_DIV_CHILD_ANY.set(orig_child);
-         true
+            Some(3),
+         ) {
+            Ok(orig) => {
+               let _ = ORIG_DIV_CHILD_ANY.set(std::mem::transmute::<usize, NameChildFn>(orig));
+               true
+            },
+            Err(err) => {
+               log::warn!("desktop members: DM child hook failed: {err}");
+               false
+            },
+         }
       };
       if hooked {
          log::info!(
-            "desktop members: hooked DM row @ {:#x} (name_box {:#x}, child {:#x})",
+            "desktop members: hooked DM row @ {:#x} (name @ {:#x}, child {:#x})",
             row.func,
-            row.name_box,
+            row.site,
             row.div_child_any
          );
       }
@@ -540,34 +534,9 @@ mod arm64 {
          0
       };
       let prev_user = ACTIVE_DM_USER.replace(user_id);
-      let prev_ptr = LAST_DM_NAME_PTR.replace(0);
       // SAFETY: forwards `dm_row`'s own arguments.
       let res = unsafe { orig(out, a0, props, a2, a3) };
       ACTIVE_DM_USER.set(prev_user);
-      LAST_DM_NAME_PTR.set(prev_ptr);
-      res
-   }
-
-   unsafe extern "C" fn dm_name_box_detour(
-      out: *mut c_void,
-      a0: usize,
-      a1: usize,
-      a2: usize,
-      a3: usize,
-      a4: usize,
-      a5: usize,
-   ) -> *mut c_void {
-      let Some(orig) = ORIG_DM_NAME_BOX.get().copied() else {
-         return out;
-      };
-      // SAFETY: forwards `dm_name_box`'s own arguments.
-      let res = unsafe { orig(out, a0, a1, a2, a3, a4, a5) };
-      if ACTIVE_DM_USER.get() != 0 && !res.is_null() {
-         // SAFETY: `res` is the initialized `AnyElement` whose leading word is
-         // its unique `Box<dyn Element>` heap pointer.
-         let ptr = unsafe { res.cast::<usize>().read_unaligned() };
-         LAST_DM_NAME_PTR.set(ptr);
-      }
       res
    }
 
@@ -575,22 +544,15 @@ mod arm64 {
       out: *mut c_void,
       div: *mut c_void,
       child: *mut c_void,
+      ret: usize,
    ) -> *mut c_void {
       let Some(orig) = ORIG_DIV_CHILD_ANY.get().copied() else {
          return out;
       };
-      let want = LAST_DM_NAME_PTR.get();
-      let matched = want != 0
-         && !child.is_null()
-         // SAFETY: `child` is a live `&AnyElement` passed to `Div::child`.
-         && unsafe { child.cast::<usize>().read_unaligned() } == want;
-      if matched {
-         LAST_DM_NAME_PTR.set(0);
-      }
       // SAFETY: forwards `Div::child`'s own arguments.
       let row = unsafe { orig(out, div, child) };
-      if matched && !row.is_null() {
-         let user_id = ACTIVE_DM_USER.get();
+      let user_id = ACTIVE_DM_USER.get();
+      if ret == DM_NAME_RETURN.load(Ordering::Relaxed) && user_id != 0 && !row.is_null() {
          decorate(row, user_id, DM_LEAD);
       }
       row

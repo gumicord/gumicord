@@ -38,12 +38,9 @@ use std::{
 };
 
 use phoenix_hook::image::Image;
-use phoenix_sigs::{
-   index::Index,
-   locate::mana_theme::{
-      self,
-      ManaThemeLayout,
-   },
+use phoenix_sigs::locate::mana_theme::{
+   self,
+   ManaThemeLayout,
 };
 use phoenix_themes::{
    Color,
@@ -104,7 +101,7 @@ static RADIUS_SCALE: AtomicU32 = AtomicU32::new(f32::NAN.to_bits());
 /// Lock-free cached `GumiCordPalette` RGBA words, refreshed once whenever
 /// `active_colors` changes so GPUI render passes never lock `STATE` or call
 /// `SemanticColors::get_mut`.
-static PALETTE_CACHE: [AtomicU32; 8] = {
+static PALETTE_CACHE: [AtomicU32; 9] = {
    let d = GumiCordPalette::DEFAULT.to_rgba_words();
    [
       AtomicU32::new(d[0]),
@@ -115,6 +112,7 @@ static PALETTE_CACHE: [AtomicU32; 8] = {
       AtomicU32::new(d[5]),
       AtomicU32::new(d[6]),
       AtomicU32::new(d[7]),
+      AtomicU32::new(d[8]),
    ]
 };
 
@@ -340,8 +338,8 @@ const fn layout_within_bounds(size: usize, colors_size: usize, layout: ManaTheme
 
 /// Locates, self-tests, and hooks `App::set_global::<ManaTheme>` during
 /// `prepare()`.
-pub fn install(image: &Image<'static>, ix: &Index<'_>) {
-   let found = match mana_theme::mana_theme(ix) {
+pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+   let found = match crate::located::get("mana_theme::mana_theme", || mana_theme::mana_theme(ix)) {
       Ok(found) => found,
       Err(err) => {
          log::warn!("mana theme: {err}, semantic themes disabled");
@@ -917,6 +915,8 @@ pub struct GumiCordPalette {
    pub accent:     Color,
    pub danger:     Color,
    pub positive:   Color,
+   /// Discord's own interactive icons, like the chat bar's.
+   pub icon:       Color,
 }
 
 impl GumiCordPalette {
@@ -929,9 +929,10 @@ impl GumiCordPalette {
       accent:     Color::rgb(0x58, 0x65, 0xF2),
       danger:     Color::rgb(0xFF, 0x7B, 0x72),
       positive:   Color::rgb(0x7E, 0xE7, 0x87),
+      icon:       Color::rgb(0xB5, 0xBA, 0xC1),
    };
 
-   const fn to_rgba_words(self) -> [u32; 8] {
+   const fn to_rgba_words(self) -> [u32; 9] {
       [
          self.bg_surface.to_rgba_u32(),
          self.bg_code.to_rgba_u32(),
@@ -941,6 +942,7 @@ impl GumiCordPalette {
          self.accent.to_rgba_u32(),
          self.danger.to_rgba_u32(),
          self.positive.to_rgba_u32(),
+         self.icon.to_rgba_u32(),
       ]
    }
 }
@@ -981,6 +983,7 @@ pub fn gumicord_palette() -> GumiCordPalette {
       accent:     Color::from_rgba_u32(PALETTE_CACHE[5].load(Ordering::Relaxed)),
       danger:     Color::from_rgba_u32(PALETTE_CACHE[6].load(Ordering::Relaxed)),
       positive:   Color::from_rgba_u32(PALETTE_CACHE[7].load(Ordering::Relaxed)),
+      icon:       Color::from_rgba_u32(PALETTE_CACHE[8].load(Ordering::Relaxed)),
    }
 }
 
@@ -1022,6 +1025,10 @@ fn refresh_palette_cache(hooks: &Hooks, colors: &AlignedBuf) {
       positive:   pick(
          &["text-feedback-positive", "status-positive"],
          fallback.positive,
+      ),
+      icon:       pick(
+         &["interactive-icon-default", "interactive-normal"],
+         fallback.icon,
       ),
    });
 }

@@ -12,6 +12,8 @@
 //! 4-byte `u32` color in its epilogue while `get_mut` returns `&mut u32`
 //! directly.
 
+use phoenix_hook::image::Format;
+
 use crate::{
    Found,
    index::{
@@ -33,7 +35,7 @@ use crate::{
 /// Byte offsets inside `ManaTheme` and its `Arc` payloads, decoded from
 /// `drop_in_place::<ManaTheme>` and `PartialEq::eq::<ManaTheme>` rather than
 /// hardcoded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ManaThemeLayout {
    /// `ThemeRef` enum (`tag` at +0, `payload` at +8).
    pub theme_ref:        usize,
@@ -55,7 +57,7 @@ pub struct ManaThemeLayout {
 
 /// Everything the desktop theming engine needs to hook `ManaTheme` and mutate
 /// its `SemanticColors` table without hardcoding struct sizes or field offsets.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ManaTheme {
    /// `gpui::App::set_global::<ManaTheme>(&mut self, global: ManaTheme)`.
    pub set_global:    usize,
@@ -361,7 +363,8 @@ fn decode_colors_size(ix: &Index<'_>, get_mut: usize) -> Found<usize> {
       .arg(0)
       .ok_or_else(|| "ISA has no arg0 register".to_owned())?;
    let func = ix.func(get_mut)?;
-   let steps = func.steps();
+   // Flattened, since arm64 ELF builds move `self` aside in an outlined stub.
+   let steps = func.flat_steps();
 
    let mut self_regs = vec![arg0];
    for step in steps.iter().take(20) {
@@ -655,6 +658,36 @@ fn find_gradient_tag(
             if off >= size {
                return None;
             }
+            // Linux arm64 schedules both loads before the compares:
+            // `ldrb w8, [x0, #off]; ldrb w9, [x1, #off]; cmp w8, #n; cset;
+            // cmp w9, #n`.
+            if let Op::Load {
+               reg: other,
+               base: b2,
+               offset: o2,
+               size: 1,
+            } = steps.get(idx + 1)?.op
+               && b2 == arg1
+               && o2 == offset
+            {
+               let cmps = steps[idx + 2..]
+                  .iter()
+                  .take(4)
+                  .filter_map(|next| {
+                     match next.op {
+                        Op::Cmp { reg: r, value } => Some((r, value)),
+                        _ => None,
+                     }
+                  })
+                  .collect::<Vec<_>>();
+               return match cmps[..] {
+                  [(r1, v1), (r2, v2), ..] if r1 == reg && r2 == other && v1 == v2 => {
+                     let none = u8::try_from(v1).ok().filter(|&v| v > 0 && v < 16)?;
+                     Some((off, none))
+                  },
+                  _ => None,
+               };
+            }
             let Op::Cmp { reg: cmp_reg, value } = steps.get(idx + 1)?.op else {
                return None;
             };
@@ -720,7 +753,9 @@ fn decode_eq_layout(
       if func.size() < 64 || func.size() > 1024 {
          continue;
       }
-      let steps = func.steps();
+      // Flattened, so an arm64 ELF build's outlined stubs neither count as
+      // calls nor hide the field loads.
+      let steps = func.flat_steps();
       if steps.iter().any(|step| matches!(step.op, Op::Call(_))) {
          continue;
       }
@@ -761,10 +796,10 @@ fn decode_eq_layout(
 
 /// Renderer draw entrypoint and `Scene::quads` `Vec` offset for cross-platform
 /// `--radius-scale` corner-radius scaling.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SceneDraw {
-   /// `WgpuRenderer::draw` / `D3D` renderer `draw` (x86-64) or
-   /// `MetalRenderer::draw` (macOS arm64), taking `(renderer, scene, ...)`.
+   /// `WgpuRenderer::draw` (Linux), `DirectXRenderer::draw` (Windows), or
+   /// `MetalRenderer::draw` (macOS), taking `(renderer, scene, ...)`.
    pub draw:    usize,
    /// Byte offset of `Vec<Quad>` (`cap`, `ptr`, `len`) inside `gpui::Scene`.
    pub quads:   usize,
@@ -777,13 +812,13 @@ pub struct SceneDraw {
 /// `Scene::quads` across Windows, Linux, and macOS.
 pub fn scene_draw(ix: &Index<'_>) -> Found<SceneDraw> {
    match ix.isa {
-      Isa::X86_64 { .. } => scene_draw_x64(ix),
-      Isa::Aarch64 => scene_draw_arm64(ix),
+      Isa::Aarch64 if ix.image.format == Format::MachO => scene_draw_metal(ix),
+      Isa::X86_64 { .. } | Isa::Aarch64 => scene_draw_formatted(ix),
       Isa::Thumb2 => Err("scene draw locator requires x86-64 or arm64".to_owned()),
    }
 }
 
-fn scene_draw_x64(ix: &Index<'_>) -> Found<SceneDraw> {
+fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
    const ANCHOR: &[u8] = b"scene too large:";
    let text = one("scene template", &ix.text(ANCHOR))?;
    let formatter = ix
@@ -808,8 +843,9 @@ fn scene_draw_x64(ix: &Index<'_>) -> Found<SceneDraw> {
 
    // Only inspect loads before the template address load inside `formatter`.
    // When `formatter` returns a struct via hidden `sret`, `&Scene` shifts from
-   // arg 1 to arg 2 (`rdx` -> `r8` on Win64, `rsi` -> `rdx` on SysV); `draw`
-   // itself always receives `&Scene` in arg 1 (`rdx` on Win64, `rsi` on SysV).
+   // arg 1 to arg 2 (`rdx` -> `r8` on Win64, `rsi` -> `rdx` on SysV, while
+   // arm64 passes `sret` in `x8`); `draw` itself always receives `&Scene` in
+   // arg 1.
    let steps = formatter.steps();
    let template_at = steps
       .iter()
@@ -824,7 +860,8 @@ fn scene_draw_x64(ix: &Index<'_>) -> Found<SceneDraw> {
    let scene_regs: &[u8] = match ix.isa {
       Isa::X86_64 { win64: true } => &[2, 8],
       Isa::X86_64 { win64: false } => &[6, 2],
-      _ => &[],
+      Isa::Aarch64 => &[1],
+      Isa::Thumb2 => &[],
    };
    let mut matched = Vec::new();
    for &scene_reg in scene_regs {
@@ -875,6 +912,9 @@ fn scene_draw_x64(ix: &Index<'_>) -> Found<SceneDraw> {
       let Ok(func) = ix.func(addr) else {
          return false;
       };
+      if ix.isa == Isa::Aarch64 {
+         return find_arm64_quads_offset(ix, func) == Some(quads);
+      }
       ix.image
          .read(func.start, func.end - func.start)
          .is_some_and(|body| has_x64_quad_stride(body, func.start as u64))
@@ -1162,7 +1202,7 @@ fn has_x64_quad_stride(code: &[u8], ip: u64) -> bool {
    false
 }
 
-fn scene_draw_arm64(ix: &Index<'_>) -> Found<SceneDraw> {
+fn scene_draw_metal(ix: &Index<'_>) -> Found<SceneDraw> {
    let exact_loader = |needle: &[u8], label: &str| -> Found<Func<'_>> {
       let mut funcs = Vec::new();
       for hit in ix.text(needle) {

@@ -8,22 +8,26 @@
 
 use std::ffi::c_void;
 
-#[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+#[cfg(desktop_locators)]
 pub mod desktop;
 #[cfg(feature = "file")] pub mod file;
-#[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+#[cfg(desktop_locators)]
 pub mod gateway_send;
-#[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+#[cfg(desktop_locators)]
 pub mod http;
 pub mod index;
 pub mod ios;
 pub mod locate;
-#[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+#[cfg(desktop_locators)]
 pub mod macos;
 pub mod registry;
 
 /// What a locator found, or why this build does not match it.
 pub type Found<T> = Result<T, String>;
+
+/// A hash of the locators' and decoders' sources, so what a locator found on
+/// a build is only reused by the code that found it.
+pub const SOURCE: &str = env!("PHOENIX_SIGS_SOURCE");
 
 /// The only match, or how many there were.
 fn one<T: Copy>(what: &str, found: &[T]) -> Found<T> {
@@ -35,7 +39,9 @@ fn one<T: Copy>(what: &str, found: &[T]) -> Found<T> {
 
 /// `flag_override: Option<_>` in the store state, as the byte offsets of its
 /// tag and value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+   Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct StaffField {
    pub tag:   usize,
    pub value: usize,
@@ -46,10 +52,10 @@ pub struct StaffField {
    target_os = "windows",
    target_os = "ios",
    target_os = "macos",
-   all(target_os = "linux", target_arch = "x86_64")
+   target_os = "linux"
 )))]
 pub const LIBRARIES: &[&str] = &["liblibdiscord_wasm_host.so", "libstand_in.so"];
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 pub const LIBRARIES: &[&str] = &["discord-phoenix", "libstand_in.so"];
 #[cfg(target_os = "ios")]
 pub const LIBRARIES: &[&str] = &["PhoenixFatClient"];
@@ -114,13 +120,13 @@ pub struct GatewayEvent {
 #[cfg(any(
    target_os = "windows",
    target_os = "macos",
-   all(target_os = "linux", target_arch = "x86_64")
+   target_os = "linux"
 ))]
 pub const RESULT_WORDS: usize = 12;
 #[cfg(not(any(
    target_os = "windows",
    target_os = "macos",
-   all(target_os = "linux", target_arch = "x86_64")
+   target_os = "linux"
 )))]
 pub const RESULT_WORDS: usize = 4;
 
@@ -156,7 +162,7 @@ mod tests {
       #[cfg(any(
          target_os = "windows",
          target_os = "macos",
-         all(target_os = "linux", target_arch = "x86_64")
+         target_os = "linux"
       ))]
       assert_eq!(size_of::<HandlerResult>(), 96);
       #[cfg(all(
@@ -164,7 +170,7 @@ mod tests {
          not(any(
             target_os = "windows",
             target_os = "macos",
-            all(target_os = "linux", target_arch = "x86_64")
+            target_os = "linux"
          ))
       ))]
       assert_eq!(size_of::<HandlerResult>(), 32);

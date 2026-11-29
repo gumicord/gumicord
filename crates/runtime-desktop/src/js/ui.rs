@@ -73,7 +73,13 @@ use crate::{
    double_click,
    emoji,
    icons,
-   js::Desktop,
+   js::{
+      Desktop,
+      commands::{
+         self,
+         Outcome,
+      },
+   },
    members::Place,
    modal::{
       self,
@@ -86,12 +92,14 @@ use crate::{
       self,
       Notice,
    },
+   server_tooltip,
    shortcuts,
    sidebar,
    spotify::{
       self,
       Tweak,
    },
+   sticker,
    toolbar,
 };
 
@@ -357,6 +365,114 @@ pub fn render_decorations(engine: &Engine, place: Place, user_id: u64) -> Vec<Re
    engine.with(|ctx| evaluate_decorations_in_ctx(&ctx, place, user_id))
 }
 
+/// Calls every `addServerTooltip` render with `guild_id`: each returns one
+/// piece or a list of them, which make one row, rows by priority.
+fn evaluate_server_tooltips_in_ctx(ctx: &Ctx<'_>, guild_id: u64) -> Vec<Vec<crate::gpui::Piece>> {
+   let Some(registry) = ctx.userdata::<Desktop<'_>>() else {
+      return Vec::new();
+   };
+   let snapshot = registry.server_tooltips.borrow().clone();
+   drop(registry);
+
+   let mut rows = Vec::new();
+   for tooltip in &snapshot {
+      // Each render gets its own, so one changing it never misleads the next.
+      let Ok(arg) = Object::new(ctx.clone()) else {
+         break;
+      };
+      let _ = arg.set("guildId", guild_id.to_string());
+      let val = match tooltip.render.call::<_, Value<'_>>((arg,)).catch(ctx) {
+         Ok(val) => val,
+         Err(err) => {
+            log::error!("[{}] addServerTooltip render: {err}", tooltip.plugin);
+            continue;
+         },
+      };
+      let pieces = val.as_array().map_or_else(
+         || {
+            parse_rendered(&val, tooltip.priority)
+               .map(|item| item.piece())
+               .into_iter()
+               .collect::<Vec<_>>()
+         },
+         |list| {
+            list
+               .iter::<Value<'_>>()
+               .filter_map(Result::ok)
+               .filter_map(|item| parse_rendered(&item, tooltip.priority))
+               .map(|item| item.piece())
+               .collect::<Vec<_>>()
+         },
+      );
+      if !pieces.is_empty() {
+         rows.push((tooltip.priority, pieces));
+      }
+   }
+   rows.sort_by_key(|&(priority, _)| priority);
+   rows.into_iter().map(|(_, pieces)| pieces).collect()
+}
+
+/// What every `addServerTooltip` adds to `guild_id`'s tooltip.
+pub fn render_server_tooltip(engine: &Engine, guild_id: u64) -> Vec<Vec<crate::gpui::Piece>> {
+   engine.with(|ctx| evaluate_server_tooltips_in_ctx(&ctx, guild_id))
+}
+
+/// `addServerTooltip`: rows at the bottom of a server's tooltip.
+fn add_server_tooltip<'js>(
+   ctx: &Ctx<'js>,
+   plugin: &str,
+   options: &Object<'js>,
+) -> rquickjs::Result<Function<'js>> {
+   static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+   let render = options.get::<_, Function<'js>>("render")?;
+   let priority = options.get::<_, Option<i32>>("priority")?.unwrap_or(0);
+   let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+   let count = {
+      let registry = ctx
+         .userdata::<Desktop<'js>>()
+         .ok_or_else(|| Exception::throw_internal(ctx, "no registry"))?;
+      let mut list = registry.server_tooltips.borrow_mut();
+      list.push(DesktopMember {
+         id,
+         plugin: plugin.to_owned(),
+         priority,
+         render,
+      });
+      list.len()
+   };
+   server_tooltip::set_active_count(count);
+   server_tooltip::clear_cache();
+
+   let remove = Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+      if let Some(registry) = ctx.userdata::<Desktop<'js>>() {
+         let mut list = registry.server_tooltips.borrow_mut();
+         list.retain(|entry| entry.id != id);
+         server_tooltip::set_active_count(list.len());
+         server_tooltip::clear_cache();
+      }
+   })?;
+   remove.set(
+      "update",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, guild_id: Opt<String>| {
+         if let Some(guild) = guild_id.0.and_then(|s| s.parse::<u64>().ok()) {
+            let generation = server_tooltip::generation();
+            let rows = evaluate_server_tooltips_in_ctx(&ctx, guild);
+            server_tooltip::set_rendered(guild, rows, generation);
+         } else {
+            server_tooltip::clear_cache();
+         }
+      })?,
+   )?;
+   remove.set(
+      "isLatest",
+      Function::new(ctx.clone(), |guild_id: String| {
+         guild_id.parse::<u64>().is_ok_and(server_tooltip::is_latest)
+      })?,
+   )?;
+   Ok(remove)
+}
+
 /// `addMemberDecoration` and `addMessageHeaderDecoration`, which differ only
 /// in where they draw.
 fn add_decoration<'js>(
@@ -512,6 +628,27 @@ fn cached_message_and_me(channel_id: u64, message_id: u64) -> (Option<String>, O
    (msg_json, me_id)
 }
 
+/// The channel and author of message `message_id`, and whether the current
+/// user wrote it, from the last menu's message or Phoenix's message cache.
+pub fn message_origin(message_id: u64) -> Option<(u64, u64, bool)> {
+   #[derive(serde::Deserialize)]
+   struct Author {
+      id: String,
+   }
+   #[derive(serde::Deserialize)]
+   struct Message {
+      channel_id: String,
+      author:     Author,
+   }
+   let (cached, me) = cached_message_and_me(0, message_id);
+   let json = context_menu::menu_message(message_id).or(cached)?;
+   let message: Message = serde_json::from_str(&json).ok()?;
+   Some((
+      message.channel_id.parse().ok()?,
+      message.author.id.parse().ok()?,
+      me.as_deref() == Some(message.author.id.as_str()),
+   ))
+}
 fn build_message_context<'js>(
    ctx: &Ctx<'js>,
    message_id: u64,
@@ -1348,7 +1485,8 @@ fn add_composer_button<'js>(
    static NEXT_BUTTON: AtomicU64 = AtomicU64::new(1);
 
    let label = options.get::<_, String>("label")?;
-   let on = options.get::<_, Option<u32>>("tint")?.is_some();
+   let tint = options.get::<_, Option<u32>>("tint")?;
+   let icon = composer_icon(options.get::<_, Option<String>>("icon")?);
    let on_press = options.get::<_, Function<'js>>("onPress")?;
    let Some(registry) = ctx.userdata::<Desktop<'js>>() else {
       return noop_handle(ctx);
@@ -1359,8 +1497,13 @@ fn add_composer_button<'js>(
       .borrow_mut()
       .push((id, plugin.to_owned(), on_press));
    drop(registry);
-   let state = Rc::new(RefCell::new((label.clone(), on)));
-   buttons::set(Button { id, label, on });
+   let state = Rc::new(RefCell::new((label.clone(), tint, icon)));
+   buttons::set(Button {
+      id,
+      label,
+      tint,
+      icon,
+   });
 
    let remove = Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
       let Some(registry) = ctx.userdata::<Desktop<'js>>() else {
@@ -1382,18 +1525,30 @@ fn add_composer_button<'js>(
                state.0 = label;
             }
             if patch.contains_key("tint")? {
-               state.1 = patch.get::<_, Option<u32>>("tint")?.is_some();
+               state.1 = patch.get::<_, Option<u32>>("tint")?;
+            }
+            if let Some(icon) = patch.get::<_, Option<String>>("icon")? {
+               state.2 = composer_icon(Some(icon));
             }
             buttons::set(Button {
                id,
                label: state.0.clone(),
-               on: state.1,
+               tint: state.1,
+               icon: state.2,
             });
             Ok(())
          },
       )?,
    )?;
    Ok(remove)
+}
+
+/// A composer button's icon when it is SVG source, which Desktop draws. A
+/// `res://` Mana icon has no SVG to draw, so the button shows its label.
+fn composer_icon(icon: Option<String>) -> Option<&'static str> {
+   icon
+      .filter(|icon| icon.contains("<svg"))
+      .and_then(|svg| crate::icons::register(&svg))
 }
 
 /// Drops the composer buttons `plugin` added.
@@ -1681,24 +1836,15 @@ pub fn desktop_patch_api<'js>(
          move |ctx: Ctx<'js>, _function: Opt<Value<'js>>| on_emoji_pick(&ctx, &name),
       )?,
    )?;
+   let name = plugin.to_owned();
    messages.set(
       "onStickerPick",
-      Function::new(ctx.clone(), |ctx: Ctx<'js>, _function: Opt<Value<'js>>| {
-         noop_handle(&ctx)
-      })?,
+      Function::new(
+         ctx.clone(),
+         move |ctx: Ctx<'js>, function: Function<'js>| on_sticker_pick(&ctx, &name, function),
+      )?,
    )?;
-   let commands = Object::new(ctx.clone())?;
-   commands.set(
-      "register",
-      Function::new(ctx.clone(), |ctx: Ctx<'js>, _options: Opt<Value<'js>>| {
-         noop_handle(&ctx)
-      })?,
-   )?;
-   commands.set(
-      "list",
-      Function::new(ctx.clone(), |ctx: Ctx<'js>| rquickjs::Array::new(ctx))?,
-   )?;
-   api.set("commands", commands)?;
+   api.set("commands", commands::object(ctx, plugin)?)?;
    api.set("fonts", crate::js::fonts::object(ctx, plugin)?)?;
    api.set("themes", crate::js::themes::object(ctx, plugin)?)?;
    api.set("spotify", spotify_object(ctx, plugin)?)?;
@@ -1783,6 +1929,14 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
          })?,
       )?;
    }
+
+   let tooltip_owner = plugin.to_owned();
+   ui.set(
+      "addServerTooltip",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, options: Object<'js>| {
+         add_server_tooltip(&ctx, &tooltip_owner, &options)
+      })?,
+   )?;
 
    let action_owner = plugin.to_owned();
    ui.set(
@@ -1884,16 +2038,18 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
          Function::new(ctx.clone(), |ctx: Ctx<'js>| Value::new_null(ctx))?,
       )?;
    }
+   let dialog_owner = plugin.to_owned();
    ui.set(
       "choose",
-      Function::new(ctx.clone(), |ctx: Ctx<'js>, options: Object<'js>| {
-         choose_dialog(&ctx, &options)
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, options: Object<'js>| {
+         choose_dialog(&ctx, &dialog_owner, &options)
       })?,
    )?;
+   let sheet_owner = plugin.to_owned();
    ui.set(
       "showSheet",
-      Function::new(ctx.clone(), |ctx: Ctx<'js>, options: Object<'js>| {
-         sheet_dialog(&ctx, &options)
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, options: Object<'js>| {
+         sheet_dialog(&ctx, &sheet_owner, &options)
       })?,
    )?;
    Ok(ui)
@@ -1903,6 +2059,7 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
 /// was dismissed.
 fn choose_dialog<'js>(
    ctx: &Ctx<'js>,
+   plugin: &str,
    options: &Object<'js>,
 ) -> rquickjs::Result<rquickjs::Promise<'js>> {
    let title = options.get::<_, Option<String>>("title")?;
@@ -1916,12 +2073,13 @@ fn choose_dialog<'js>(
    }
    let body = message.map(|text| ModalSection::Text { title: None, text });
    let title = title.unwrap_or_else(|| "GumiCord".to_owned());
-   in_background(ctx, move || answer(title, body, items))
+   in_background(ctx, plugin, move || answer(title, body, items))
 }
 
 /// `phoenix.ui.showSheet` as a native Mana modal with the code viewer.
 fn sheet_dialog<'js>(
    ctx: &Ctx<'js>,
+   plugin: &str,
    options: &Object<'js>,
 ) -> rquickjs::Result<rquickjs::Promise<'js>> {
    let title = options.get::<_, Option<String>>("title")?;
@@ -1940,7 +2098,7 @@ fn sheet_dialog<'js>(
       highlight,
    };
    let title = title.unwrap_or_else(|| "GumiCord".to_owned());
-   in_background(ctx, move || answer(title, Some(body), items))
+   in_background(ctx, plugin, move || answer(title, Some(body), items))
 }
 
 /// Opens a choose dialog and waits for the picked index, -1 when it is
@@ -1978,21 +2136,18 @@ fn parse_choice_options<'js>(options: &Object<'js>) -> rquickjs::Result<Vec<moda
       .collect())
 }
 
-/// Runs registered `phoenix.messages.onSend` hooks against the JSON payload
-/// of an outgoing `POST /channels/<channel_id>/messages` request on desktop.
+/// Runs a plugin command the message types out, then the
+/// `phoenix.messages.onSend` hooks, against the JSON payload of an outgoing
+/// `POST /channels/<channel_id>/messages` request on desktop.
 pub fn intercept_send_body(engine: &Engine, channel_id: &str, body: &[u8]) -> RequestAction {
    engine.with(|ctx| {
-      let Some(registry) = ctx.userdata::<Registry<'_>>() else {
-         return RequestAction::Pass;
-      };
-      let interceptors = registry
-         .interceptors
-         .borrow()
-         .iter()
-         .map(|(_, plugin, function)| (plugin.clone(), function.clone()))
-         .collect::<Vec<_>>();
-      drop(registry);
-      if interceptors.is_empty() {
+      let hooked = ctx
+         .userdata::<Registry<'_>>()
+         .is_some_and(|registry| !registry.interceptors.borrow().is_empty());
+      let commanded = ctx
+         .userdata::<Desktop<'_>>()
+         .is_some_and(|registry| !registry.commands.borrow().is_empty());
+      if !hooked && !commanded {
          return RequestAction::Pass;
       }
       let Ok(mut payload) = serde_json::from_slice::<serde_json::Value>(body) else {
@@ -2005,29 +2160,18 @@ pub fn intercept_send_body(engine: &Engine, channel_id: &str, body: &[u8]) -> Re
       else {
          return RequestAction::Pass;
       };
-      let Ok(argument) = Object::new(ctx.clone()) else {
-         return RequestAction::Pass;
+      let typed = match commands::typed(&original) {
+         Some((name, args)) => commands::run(&ctx, name, args, channel_id),
+         None => Outcome::Unknown,
       };
-      let _ = argument.set("channelId", channel_id);
-
-      let mut value = original.clone();
-      for (plugin, function) in interceptors {
-         restart_budget(&ctx);
-         match function
-            .call::<_, Value<'_>>((value.clone(), argument.clone()))
-            .catch(&ctx)
-         {
-            Ok(result) if result.as_bool() == Some(false) => {
-               return RequestAction::Drop;
-            },
-            Ok(result) => {
-               if let Some(text) = result.as_string().and_then(|text| text.to_string().ok()) {
-                  value = text;
-               }
-            },
-            Err(err) => log::error!("[{plugin}] onSend: {err}"),
-         }
-      }
+      let value = match typed {
+         Outcome::Unknown => original.clone(),
+         Outcome::Nothing => return RequestAction::Drop,
+         Outcome::Send(text) => text,
+      };
+      let Some(value) = intercept_text(&ctx, channel_id, value) else {
+         return RequestAction::Drop;
+      };
       if value == original {
          return RequestAction::Pass;
       }
@@ -2036,6 +2180,49 @@ pub fn intercept_send_body(engine: &Engine, channel_id: &str, body: &[u8]) -> Re
       }
       serde_json::to_vec(&payload).map_or(RequestAction::Pass, RequestAction::Replace)
    })
+}
+
+/// The context `onSend` hooks and commands get for a message to `channel_id`.
+pub fn send_context<'js>(ctx: &Ctx<'js>, channel_id: &str) -> rquickjs::Result<Object<'js>> {
+   let argument = Object::new(ctx.clone())?;
+   argument.set("channelId", channel_id)?;
+   argument.set("currentUserId", Value::new_null(ctx.clone()))?;
+   argument.set("reply", Function::new(ctx.clone(), String::new)?)?;
+   Ok(argument)
+}
+
+/// `text` after every `phoenix.messages.onSend` hook, or `None` when one
+/// cancels the send.
+pub fn intercept_text(ctx: &Ctx<'_>, channel_id: &str, text: String) -> Option<String> {
+   let interceptors = ctx.userdata::<Registry<'_>>().map_or_default(|registry| {
+      registry
+         .interceptors
+         .borrow()
+         .iter()
+         .map(|(_, plugin, function)| (plugin.clone(), function.clone()))
+         .collect::<Vec<_>>()
+   });
+   if interceptors.is_empty() {
+      return Some(text);
+   }
+   let argument = send_context(ctx, channel_id).ok()?;
+   let mut value = text;
+   for (plugin, function) in interceptors {
+      restart_budget(ctx);
+      match function
+         .call::<_, Value<'_>>((value.clone(), argument.clone()))
+         .catch(ctx)
+      {
+         Ok(result) if result.as_bool() == Some(false) => return None,
+         Ok(result) => {
+            if let Some(text) = result.as_string().and_then(|text| text.to_string().ok()) {
+               value = text;
+            }
+         },
+         Err(err) => log::error!("[{plugin}] onSend: {err}"),
+      }
+   }
+   Some(value)
 }
 
 /// Counts the handler toward the emoji unlock. Desktop has no picker presses
@@ -2059,6 +2246,69 @@ fn on_emoji_pick<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<Function
          pickers.retain(|(existing, _)| *existing != id);
          emoji::unlock(!pickers.is_empty());
       }
+   })
+}
+
+fn on_sticker_pick<'js>(
+   ctx: &Ctx<'js>,
+   plugin: &str,
+   function: Function<'js>,
+) -> rquickjs::Result<Function<'js>> {
+   static NEXT: AtomicU64 = AtomicU64::new(0);
+
+   let id = NEXT.fetch_add(1, Ordering::Relaxed);
+   let registry = ctx
+      .userdata::<Desktop<'js>>()
+      .ok_or_else(|| Exception::throw_internal(ctx, "no registry"))?;
+   registry
+      .sticker_pickers
+      .borrow_mut()
+      .push((id, plugin.to_owned(), function));
+   sticker::set_active(true);
+   drop(registry);
+   Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+      if let Some(registry) = ctx.userdata::<Desktop<'js>>() {
+         let mut pickers = registry.sticker_pickers.borrow_mut();
+         pickers.retain(|(existing, ..)| *existing != id);
+         sticker::set_active(!pickers.is_empty());
+      }
+   })
+}
+
+/// Offers sticker `sticker_id`, chosen in `channel_id`, to the
+/// `onStickerPick` handlers, and whether one took it.
+pub fn pick_sticker(engine: &Engine, sticker_id: u64, channel_id: u64) -> bool {
+   engine.with(|ctx| {
+      let Some(registry) = ctx.userdata::<Desktop<'_>>() else {
+         return false;
+      };
+      let handlers = registry
+         .sticker_pickers
+         .borrow()
+         .iter()
+         .map(|(_, plugin, handler)| (plugin.clone(), handler.clone()))
+         .collect::<Vec<_>>();
+      drop(registry);
+      let Ok(context) = Object::new(ctx.clone()) else {
+         return false;
+      };
+      let _ = context.set("channelId", channel_id.to_string());
+      if let Ok(reply) = Function::new(ctx.clone(), String::new) {
+         let _ = context.set("reply", reply);
+      }
+      let id = sticker_id.to_string();
+      for (plugin, handler) in handlers {
+         restart_budget(&ctx);
+         match handler
+            .call::<_, Value<'_>>((id.as_str(), context.clone()))
+            .catch(&ctx)
+         {
+            Ok(taken) if taken.as_bool() == Some(true) => return true,
+            Ok(_) => {},
+            Err(err) => log::error!("[{plugin}] onStickerPick: {err}"),
+         }
+      }
+      false
    })
 }
 

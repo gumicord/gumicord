@@ -12,39 +12,10 @@ use crate::{
       Op,
       Reg,
    },
+   locate::CodePatch,
 };
 
 const NO_THUMB: &str = "Desktop Phoenix has no Thumb-2 build";
-
-/// One instruction's bytes as Discord ships them and as patched. An x86 patch
-/// is one byte and an arm64 one a whole aligned instruction, so a thread at
-/// `site` runs the old or the new instruction whole.
-#[derive(Clone, Copy, Debug)]
-pub struct CodePatch {
-   pub site:    usize,
-   pub len:     usize,
-   pub shipped: [u8; 4],
-   pub patched: [u8; 4],
-}
-
-impl CodePatch {
-   fn at(ix: &Index<'_>, site: usize, patched: &[u8]) -> Found<Self> {
-      let len = patched.len();
-      let shipped = ix
-         .image
-         .read(site, len)
-         .ok_or_else(|| format!("{site:#x} is unmapped"))?;
-      let mut patch = Self {
-         site,
-         len,
-         shipped: [0; 4],
-         patched: [0; 4],
-      };
-      patch.shipped[..len].copy_from_slice(shipped);
-      patch.patched[..len].copy_from_slice(patched);
-      Ok(patch)
-   }
-}
 
 /// The entry of the function that pauses Spotify after 30 s of talking in
 /// voice, which logs `spotify: playback auto paused`, made to return at once.
@@ -89,7 +60,7 @@ pub fn auto_pause(ix: &Index<'_>) -> Found<CodePatch> {
       }
    }
    match ix.isa {
-      #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+      #[cfg(desktop_locators)]
       Isa::X86_64 { .. } => CodePatch::at(ix, func.start, &[0xC3]),
       Isa::Aarch64 => CodePatch::at(ix, func.start, &ARM64_RET),
       Isa::Thumb2 => Err(NO_THUMB.into()),
@@ -111,6 +82,13 @@ fn outlined_takes(ix: &Index<'_>, op: Op, base: Reg, offset: isize) -> bool {
    let Op::Call(target) = op else {
       return false;
    };
+   // Through a linker veneer too, on ELF builds.
+   if ix
+      .outlined(target, MOST)
+      .is_some_and(|stub| stub.iter().any(|step| takes_slot(step.op, base, offset)))
+   {
+      return true;
+   }
    ix.isa == Isa::Aarch64
       && ix.func(target).is_ok_and(|stub| {
          stub
@@ -140,39 +118,55 @@ pub fn idle_activity(ix: &Index<'_>) -> Found<CodePatch> {
    let state = arg_after_return_slot(ix.isa, 0).ok_or("no state argument register")?;
    let shown = arg_after_return_slot(ix.isa, 4);
    let candidates = match ix.isa {
-      #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+      #[cfg(desktop_locators)]
       Isa::X86_64 { win64 } => {
          ix.image
             .scan(Pattern::new("?? 85 ?? 0F 94 ??"))
             .into_iter()
             .filter(|&site| x86::tests_since_and_shown(ix, site, win64, shown))
+            .map(|site| (site, site + 1))
             .collect::<Vec<_>>()
       },
       Isa::Aarch64 => {
          let shown = shown.ok_or("no fifth argument register")?;
-         ix.image
+         let mut sites = ix
+            .image
             .scan(Pattern::new("?? ?? 00 F1 ?? 13 ?? 1A ?? ?? ?? 39"))
             .into_iter()
             .filter(|&site| arm64::tests_since_and_shown(ix, site, shown))
-            .collect::<Vec<_>>()
+            .map(|site| (site, site + 4))
+            .collect::<Vec<_>>();
+         // ELF builds schedule other instructions between the three, and an
+         // unscheduled test matches both searches.
+         if ix.image.function_starts.is_none() {
+            sites.extend(arm64::scheduled_since_and_shown(ix, shown));
+            sites.sort_unstable();
+            sites.dedup();
+         }
+         sites
       },
       Isa::Thumb2 => return Err(NO_THUMB.into()),
    };
    let sites = candidates
       .into_iter()
-      .filter(|&site| ix.function(site).is_some_and(|func| reads_idle_state(&func, site, state)))
+      .filter(|&(site, _)| {
+         ix.function(site)
+            .is_some_and(|func| reads_idle_state(&func, site, state))
+      })
       .collect::<Vec<_>>();
-   let site = crate::one("spotify idle flag", &sites)?;
+   // The test and the instruction patched: the `test` byte on x86-64, the
+   // `csel` on arm64.
+   let (_, patch_at) = crate::one("spotify idle flag", &sites)?;
    match ix.isa {
-      #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
-      Isa::X86_64 { .. } => CodePatch::at(ix, site + 1, &[0x39]),
+      #[cfg(desktop_locators)]
+      Isa::X86_64 { .. } => CodePatch::at(ix, patch_at, &[0x39]),
       Isa::Thumb2 => Err(NO_THUMB.into()),
       Isa::Aarch64 => {
          let csel = ix
             .image
-            .read_u32(site + 4)
-            .ok_or_else(|| format!("{:#x} is unmapped", site + 4))?;
-         CodePatch::at(ix, site + 4, &arm64::mov_from_shown(csel).to_le_bytes())
+            .read_u32(patch_at)
+            .ok_or_else(|| format!("{patch_at:#x} is unmapped"))?;
+         CodePatch::at(ix, patch_at, &arm64::mov_from_shown(csel).to_le_bytes())
       },
    }
 }
@@ -181,7 +175,7 @@ pub fn idle_activity(ix: &Index<'_>) -> Found<CodePatch> {
 /// which x86-64 passes first and arm64 in `x8`.
 const fn arg_after_return_slot(isa: Isa, index: usize) -> Option<Reg> {
    match isa {
-      #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+      #[cfg(desktop_locators)]
       Isa::X86_64 { .. } => isa.arg(index + 1),
       Isa::Aarch64 | Isa::Thumb2 => isa.arg(index),
    }
@@ -210,7 +204,10 @@ fn reads_idle_state(func: &Func<'_>, site: usize, state: Reg) -> bool {
 mod arm64 {
    use crate::index::{
       Index,
+      Op,
       Reg,
+      Value,
+      op,
    };
 
    const CSEL_W: u32 = 0x1A80_0000;
@@ -239,6 +236,55 @@ mod arm64 {
          && field(strb, 0) == flag
    }
 
+   /// [`tests_since_and_shown`] as ELF builds schedule it: each `csel wD,
+   /// wzr, w(shown), ne` with its `cmp xS, #0` up to two instructions before
+   /// (only loads and stores, which set no flags, between) and its `strb wD,
+   /// [sp, #n]` up to eight after, with nothing between writing `wD` or
+   /// leaving the block. Gives `(cmp, csel)` addresses.
+   pub(super) fn scheduled_since_and_shown(ix: &Index<'_>, shown: Reg) -> Vec<(usize, usize)> {
+      let csel_shown = CSEL_W | u32::from(shown) << 16 | NE << 12 | ZR << 5;
+      // The destination is in the low byte, so match the other three.
+      let csel = csel_shown.to_le_bytes();
+      let is_cmp = |word: u32| word & 0xFFFF_FC1F == 0xF100_001F && field(word, 5) != ZR;
+      // Loads and stores (op0 `x1x0`) leave the flags alone.
+      let keeps_flags = |word: u32| (word >> 25) & 0b0101 == 0b0100;
+      ix.image
+         .find_bytes(&csel[1..])
+         .into_iter()
+         .filter_map(|high| high.checked_sub(1))
+         .filter(|at| at.is_multiple_of(4) && ix.image.is_code(*at))
+         .filter_map(|at| {
+            let word = ix.image.read_u32(at)?;
+            if word & !0x1F != csel_shown {
+               return None;
+            }
+            let flag = Reg::try_from(field(word, 0)).ok()?;
+            let cmp = (1..=2).find_map(|back| {
+               let before = at.checked_sub(back * 4)?;
+               let between =
+                  (1..back).all(|gap| ix.image.read_u32(at - gap * 4).is_some_and(keeps_flags));
+               (between && ix.image.read_u32(before).is_some_and(is_cmp)).then_some(before)
+            })?;
+            let sp = ix.isa.sp();
+            let after = op::decode(ix.image, ix.isa, at + 4, at + 4 + 8 * 4);
+            let stores = after.iter().find_map(|step| {
+               match step.op {
+                  Op::Store {
+                     value: Value::Reg(value),
+                     base,
+                     size: 1,
+                     ..
+                  } if value == flag && base == sp => Some(true),
+                  Op::Call(_) | Op::Jump(_) | Op::Branch(_) | Op::Ret => Some(false),
+                  _ if step.writes & (1 << flag) != 0 => Some(false),
+                  _ => None,
+               }
+            });
+            (stores == Some(true)).then_some((cmp, at))
+         })
+         .collect()
+   }
+
    /// `mov wD, w(shown)` (`orr wD, wzr, w(shown)`) for `csel wD, wzr, w(shown),
    /// ne`.
    pub(super) const fn mov_from_shown(csel: u32) -> u32 {
@@ -247,7 +293,7 @@ mod arm64 {
    }
 }
 
-#[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+#[cfg(desktop_locators)]
 mod x86 {
    use iced_x86::{
       Decoder,

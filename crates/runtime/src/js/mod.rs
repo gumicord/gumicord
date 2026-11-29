@@ -281,9 +281,9 @@ pub struct Registry<'js> {
    /// `phoenix.onUnload` callbacks, run when the plugin is turned off,
    /// reloaded or removed.
    unloads:            RefCell<HashMap<String, Vec<Function<'js>>>>,
-   /// The resolve and reject of each promise a worker thread will settle, by
-   /// id.
-   pending:            RefCell<HashMap<u64, (Function<'js>, Function<'js>)>>,
+   /// The plugin, resolve and reject of each promise a worker thread will
+   /// settle, by id.
+   pending:            RefCell<HashMap<u64, (String, Function<'js>, Function<'js>)>>,
    /// `phoenix.discord.onRequest` interceptors, by id.
    request_hooks:      RefCell<HashMap<u64, (String, Function<'js>)>>,
    /// `phoenix.discord.onResponse` interceptors, by id.
@@ -547,6 +547,10 @@ impl Engine {
          }
          registry.defined.borrow_mut().remove(name);
          registry.granted.borrow_mut().remove(name);
+         registry
+            .pending
+            .borrow_mut()
+            .retain(|_, (plugin, ..)| plugin != name);
          registry
             .request_hooks
             .borrow_mut()
@@ -937,10 +941,11 @@ fn api<'js>(
       })?,
    )?;
    if permissions.allows(Permission::Gateway) {
-      api.set("stores", stores_object(ctx)?)?;
+      api.set("stores", stores_object(ctx, plugin)?)?;
    }
    api.set("discord", discord_object(ctx, plugin, permissions)?)?;
    let granted = Arc::clone(permissions);
+   let owner = plugin.to_owned();
    api.set(
       "fetch",
       Function::new(
@@ -955,9 +960,19 @@ fn api<'js>(
                   ),
                ));
             }
-            start_fetch(&ctx, url, init.0)
+            start_fetch(&ctx, &owner, url, init.0)
          },
       )?,
+   )?;
+   let owner = plugin.to_owned();
+   api.set(
+      "sleep",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, ms: f64| {
+         /// An hour, past which a plugin is waiting on something else.
+         const MAX_MS: f64 = 3_600_000.0;
+         let ms = if ms.is_finite() { ms.clamp(0.0, MAX_MS) } else { 0.0 };
+         crate::js::background::after(&ctx, &owner, Duration::from_secs_f64(ms / 1000.0))
+      })?,
    )?;
    Ok(api)
 }

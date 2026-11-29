@@ -245,6 +245,12 @@ unsafe extern "system" {
    fn Shell_NotifyIconW(message: u32, data: *mut NotifyIconDataW) -> i32;
 }
 
+#[link(name = "ole32")]
+unsafe extern "system" {
+   fn CoInitializeEx(reserved: *mut c_void, coinit: u32) -> i32;
+   fn CoUninitialize();
+}
+
 #[repr(C)]
 struct OpenFileNameW {
    l_struct_size:       u32,
@@ -602,7 +608,7 @@ unsafe extern "system" fn tray_wnd_proc(
                unsafe {
                   let menu = CreatePopupMenu();
                   if !menu.is_null() {
-                     let devtools_lbl = wide("Open DevTools\tCtrl+Shift+I");
+                     let devtools_lbl = wide("Open DevTools\tCtrl+Shift+C");
                      let reload_lbl = wide("Reload All Plugins");
                      let update_lbl = wide("Check for Updates");
                      let copy_lbl = wide("Copy DevTools URL");
@@ -700,7 +706,46 @@ fn copy(text: &str) -> Result<(), Error> {
    Ok(())
 }
 
+/// Opens `target` from a thread of its own. `ShellExecuteW` pumps window
+/// messages while it works, and from Discord's UI thread in the middle of an
+/// event (the `DevTools` shortcut, a link) that pump re-enters GPUI, which
+/// panics on the `App` it already borrowed and takes Discord down.
 fn open(target: &str) -> Result<(), Error> {
+   let target = target.to_owned();
+   std::thread::Builder::new()
+      .name("sunbird-open".to_owned())
+      .spawn(move || {
+         // The target is not logged: the DevTools URL carries the debug
+         // shell's token.
+         if let Err(err) = shell_open(&target) {
+            log::warn!("open: {err}");
+         }
+      })
+      .map(drop)
+      .map_err(|err| {
+         Error::Platform {
+            message: format!("open: {err}"),
+         }
+      })
+}
+
+/// `ShellExecuteW` with COM set up first, as it needs for the shell
+/// extensions it may hand `target` to.
+fn shell_open(target: &str) -> Result<(), Error> {
+   /// `COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE`.
+   const COINIT: u32 = 0x2 | 0x4;
+   // SAFETY: initializes COM for this new thread only, and is undone below
+   // when it succeeded.
+   let com = unsafe { CoInitializeEx(ptr::null_mut(), COINIT) } >= 0;
+   let opened = shell_execute(target);
+   if com {
+      // SAFETY: pairs the successful `CoInitializeEx` above on this thread.
+      unsafe { CoUninitialize() };
+   }
+   opened
+}
+
+fn shell_execute(target: &str) -> Result<(), Error> {
    let op = wide("open");
    let target = wide(target);
    // SAFETY: NUL-terminated UTF-16 strings passed to ShellExecuteW.

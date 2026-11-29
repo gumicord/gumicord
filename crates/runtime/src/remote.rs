@@ -182,6 +182,10 @@ pub fn set_flag(on: bool) {
       (false, Shell::Off | Shell::Armed) => Shell::Off,
       (false, Shell::Listening(addr) | Shell::Stopping(addr)) => Shell::Stopping(*addr),
    };
+   drop(state);
+   if !on {
+      crate::traffic::clear();
+   }
 }
 
 pub fn set_enabled(on: bool) {
@@ -634,8 +638,13 @@ fn dispatch(req: &Request) -> Reply {
          }
       },
       ("GET", "/events") => EVENTS.recent(query, 50),
+      ("GET", "/http") => crate::traffic::list(),
+      _ if method == "GET" && path.starts_with("/http/") => {
+         crate::traffic::entry(&path["/http/".len()..])
+      },
       ("POST", "/clear") => {
          clear_events();
+         crate::traffic::clear();
          ok_json(&Done::Cleared)
       },
       ("GET", "/update") => update_state(),
@@ -661,8 +670,8 @@ fn dispatch(req: &Request) -> Reply {
             "endpoints: GET /status, GET /plugins, POST /plugins/reload-all, GET|PUT|DELETE \
              /plugins/<name>, POST /plugins/<name>/{{reload,enable,disable,setting,press}}, GET \
              /catalog, POST /catalog/{{refresh,install}}, GET /update, POST \
-             /update/{{check,apply}}, POST /eval, GET /logs, GET /events[?match=&limit=], POST \
-             /clear{routes}"
+             /update/{{check,apply}}, POST /eval, GET /logs, GET /events[?match=&limit=], GET \
+             /http[/<id>], POST /clear{routes}"
          );
          err("404 Not Found", &help)
       },

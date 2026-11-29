@@ -12,10 +12,9 @@ use std::path::{
 };
 
 use phoenix_hook::image::Image;
-use phoenix_sigs::index::Index;
 
 /// Installs the cross-platform `--radius-scale` Scene hook during `prepare()`.
-pub fn install(image: &Image<'static>, ix: &Index<'_>) {
+pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    radius::install(image, ix);
 }
 
@@ -76,12 +75,9 @@ mod radius {
    use std::sync::OnceLock;
 
    use phoenix_hook::image::Image;
-   use phoenix_sigs::{
-      index::Index,
-      locate::mana_theme::{
-         self,
-         SceneDraw,
-      },
+   use phoenix_sigs::locate::mana_theme::{
+      self,
+      SceneDraw,
    };
 
    static SCENE: OnceLock<SceneDraw> = OnceLock::new();
@@ -245,9 +241,9 @@ mod radius {
       }
    }
 
-   /// Linux `WgpuRenderer::draw` takes all six `SysV` integer registers
-   /// (`rdi..r9`) and returns a 16-byte `(rax, rdx)` pair (`Result`).
-   #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+   /// Linux `WgpuRenderer::draw` takes six integer registers (`rdi..r9` or
+   /// `x0..x5`) and returns a 16-byte `Result` in `(rax, rdx)` or `(x0, x1)`.
+   #[cfg(all(any(x86_desktop, arm64_desktop), target_os = "linux"))]
    mod abi {
       use std::sync::OnceLock;
 
@@ -275,9 +271,10 @@ mod radius {
          let Some(orig) = ORIG_DRAW.get().copied() else {
             return DrawRet(0, 0);
          };
-         // SAFETY: `a1` (`rsi`) is `&Scene`; `_guard` restores radii on exit.
+         // SAFETY: `a1` (`rsi` or `x1`) is `&Scene`; `_guard` restores radii on
+         // exit.
          let _guard = unsafe { super::scale_scene_radii(a1) };
-         // SAFETY: forwarding all six `SysV` register arguments to `orig`.
+         // SAFETY: forwarding all six register arguments to `orig`.
          unsafe { orig(a0, a1, a2, a3, a4, a5) }
       }
    }
@@ -311,7 +308,7 @@ mod radius {
 
    /// macOS `MetalRenderer::draw(&mut self, scene: &Scene)` takes `(x0, x1)`
    /// and returns `()`.
-   #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+   #[cfg(all(arm64_desktop, target_os = "macos"))]
    mod abi {
       use std::sync::OnceLock;
 
@@ -336,12 +333,10 @@ mod radius {
       }
    }
 
-   #[cfg(any(
-      all(target_arch = "x86_64", any(windows, target_os = "linux")),
-      all(target_os = "macos", target_arch = "aarch64")
-   ))]
-   pub(super) fn install(image: &Image<'static>, ix: &Index<'_>) {
-      let found = match mana_theme::scene_draw(ix) {
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   pub(super) fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+      let found = match crate::located::get("mana_theme::scene_draw", || mana_theme::scene_draw(ix))
+      {
          Ok(found) => found,
          Err(err) => {
             log::warn!("desktop themes: radius hook disabled: {err}");
@@ -364,9 +359,6 @@ mod radius {
       }
    }
 
-   #[cfg(not(any(
-      all(target_arch = "x86_64", any(windows, target_os = "linux")),
-      all(target_os = "macos", target_arch = "aarch64")
-   )))]
-   pub(super) fn install(_image: &Image<'static>, _ix: &Index<'_>) {}
+   #[cfg(not(any(x86_desktop, arm64_desktop)))]
+   pub(super) fn install(_image: &Image<'static>, _ix: &crate::located::LazyIndex<'_>) {}
 }

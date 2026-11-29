@@ -8,7 +8,8 @@
 //! - `strings <text>`: where `text` sits, the code that loads it, and the
 //!   function around each load.
 //! - `scan <pattern>`: where a byte pattern like `48 8D ?? 05` matches in code.
-//! - `refs <addr>`: the code and pointers that reference `addr`.
+//! - `refs <addr> [end]`: the code and pointers that reference `addr`, or any
+//!   of `addr..end`.
 //! - `check`: runs every locator the runtime uses on this file's platform and
 //!   exits 1 if any misses, so a new Discord build can be vetted before
 //!   shipping against it.
@@ -41,7 +42,10 @@ use phoenix_sigs::{
       BinaryFile,
       Machine,
    },
-   gateway_send::DesktopGatewaySend,
+   gateway_send::{
+      DesktopGatewayRecv,
+      DesktopGatewaySend,
+   },
    http::DesktopHttpTransport,
    index::{
       Index,
@@ -57,8 +61,8 @@ use phoenix_sigs::{
 };
 
 const USAGE: &str = "usage: sigscan <library.so | Discord.exe | Discord | PhoenixFatClient | \
-                     main.jsbundle> [check | strings <text> | refs <addr> | dis <addr> [count] | \
-                     explain <addr> | ops <addr> [count] | source <path suffix>]";
+                     main.jsbundle> [check | strings <text> | refs <addr> [end] | dis <addr> \
+                     [count] | explain <addr> | ops <addr> [count] | source <path suffix>]";
 
 fn main() -> misstep::Result<()> {
    misstep::install_panic_hook();
@@ -88,11 +92,11 @@ fn main() -> misstep::Result<()> {
       arm64: parsed.machine() == Machine::Aarch64,
    };
    match args.get(1).map(String::as_str) {
-      None => dump(image),
+      None => dump(image, tools.arm64),
       Some("check") => {
          let macho = matches!(parsed, BinaryFile::MachO(_));
          let family = if parsed.machine() == Machine::X86_64
-            || macho && !image.find_bytes(MACOS_DESKTOP).is_empty()
+            || parsed.machine() == Machine::Aarch64 && !image.find_bytes(DESKTOP_GATE).is_empty()
          {
             Family::Desktop
          } else {
@@ -142,7 +146,7 @@ fn main() -> misstep::Result<()> {
       Some("strings") => tools.strings(args.get(2).context(USAGE)?),
       Some("scan") => tools.scan(&args[2..].join(" ")),
       Some("refs") => {
-         tools.refs(addr(2)?);
+         tools.refs(addr(2)?, args.get(3).map(|_| addr(3)).transpose()?);
          Ok(())
       },
       Some("dis") => {
@@ -231,9 +235,9 @@ fn explain(ix: &Index<'_>, addr: usize, base: usize) {
    }
 }
 
-/// A string only the desktop clients carry, which tells macOS Phoenix from
-/// iOS's `PhoenixFatClient`; both are arm64 Mach-O.
-const MACOS_DESKTOP: &[u8] = b"DESKTOP_ACCESS_GATE_TITLE";
+/// A string only the desktop clients carry, which tells arm64 Desktop Phoenix
+/// on macOS and Linux from the arm64 mobile clients.
+const DESKTOP_GATE: &[u8] = b"DESKTOP_ACCESS_GATE_TITLE";
 
 /// Runs every locator for `machine` and prints what each found.
 #[expect(clippy::too_many_lines, reason = "one report per locator")]
@@ -306,6 +310,17 @@ fn check(
                   gw.start_send_slots.len(),
                   gw.ok_tag
                )
+            }),
+         );
+         report(
+            "gateway receive",
+            DesktopGatewayRecv::locate(image).map(|recv| {
+               recv
+                  .streams
+                  .iter()
+                  .map(|stream| format!("{} ({} slots)", at(stream.poll_next), stream.slots.len()))
+                  .collect::<Vec<_>>()
+                  .join(", ")
             }),
          );
          report(
@@ -512,24 +527,27 @@ fn check(
                }),
          );
       },
-      // macOS Phoenix, the desktop client built for arm64.
-      Machine::Aarch64 if macho && !image.find_bytes(MACOS_DESKTOP).is_empty() => {
-         report(
-            "malloc re-exec",
-            image
-               .find_bytes(phoenix_sigs::MACOS_REEXEC.as_bytes())
-               .first()
-               .map(|&found| at(found))
-               .ok_or_else(|| "the loader waits for a re-exec this build never does".to_owned()),
-         );
-         report(
-            "malloc settings",
-            image
-               .find_bytes(phoenix_sigs::MACOS_MALLOC.as_bytes())
-               .first()
-               .map(|&found| at(found))
-               .ok_or_else(|| "the loader can't tell a launch that never re-execs".to_owned()),
-         );
+      // Desktop Phoenix built for arm64, on macOS or Linux.
+      Machine::Aarch64 if !image.find_bytes(DESKTOP_GATE).is_empty() => {
+         // macOS re-execs itself with its malloc settings; Linux doesn't.
+         if macho {
+            report(
+               "malloc re-exec",
+               image
+                  .find_bytes(phoenix_sigs::MACOS_REEXEC.as_bytes())
+                  .first()
+                  .map(|&found| at(found))
+                  .ok_or_else(|| "the loader waits for a re-exec this build never does".to_owned()),
+            );
+            report(
+               "malloc settings",
+               image
+                  .find_bytes(phoenix_sigs::MACOS_MALLOC.as_bytes())
+                  .first()
+                  .map(|&found| at(found))
+                  .ok_or_else(|| "the loader can't tell a launch that never re-execs".to_owned()),
+            );
+         }
          let http = phoenix_sigs::macos::http_transport(image);
          report(
             "http transport",
@@ -562,6 +580,17 @@ fn check(
                   gw.start_send_slots.len(),
                   gw.ok_tag
                )
+            }),
+         );
+         report(
+            "gateway receive",
+            phoenix_sigs::macos::gateway_recv(image).map(|recv| {
+               recv
+                  .streams
+                  .iter()
+                  .map(|stream| format!("{} ({} slots)", at(stream.poll_next), stream.slots.len()))
+                  .collect::<Vec<_>>()
+                  .join(", ")
             }),
          );
          report(
@@ -613,7 +642,7 @@ fn check(
                format!(
                   "{} (loc {}) {:x?}",
                   at(sf.into_any),
-                  at(sf.caller_loc),
+                  sf.caller_loc.map_or_else(|| "none".to_owned(), at),
                   sf.layout
                )
             }),
@@ -681,20 +710,39 @@ fn check(
             "message json",
             phoenix_sigs::macos::message_writer(image).map(|found| format!("{found:x?}")),
          );
-         report(
-            "access enforced",
-            phoenix_sigs::macos::access_read(image)
-               .and_then(|read| phoenix_sigs::macos::access_enforced(image, read))
-               .map(at),
-         );
-         report(
-            "pages under frame",
-            phoenix_sigs::macos::pages_under_frame(image).map(at),
-         );
-         report(
-            "relaunch script",
-            phoenix_sigs::macos::relaunch_script(image).map(at),
-         );
+         if macho {
+            report(
+               "access enforced",
+               phoenix_sigs::macos::access_read(image)
+                  .and_then(|read| phoenix_sigs::macos::access_enforced(image, read))
+                  .map(at),
+            );
+            report(
+               "pages under frame",
+               phoenix_sigs::macos::pages_under_frame(image).map(at),
+            );
+            report(
+               "relaunch script",
+               phoenix_sigs::macos::relaunch_script(image).map(at),
+            );
+         } else {
+            report(
+               "access enforced",
+               phoenix_sigs::locate::elf_access_enforced(ix).map(|func| at(func.start)),
+            );
+            report(
+               "va scaler",
+               phoenix_sigs::macos::va_scaler_lookup(image).map(|skip| at(skip.at)),
+            );
+            report(
+               "wayland frame",
+               phoenix_sigs::locate::wayland_frame(ix).map(|found| format!("{found:x?}")),
+            );
+            report(
+               "primary display",
+               phoenix_sigs::locate::linux_primary_display(ix).map(|found| format!("{found:x?}")),
+            );
+         }
       },
       Machine::Aarch64 if macho => {
          report(
@@ -737,7 +785,7 @@ fn check(
    Ok(())
 }
 
-fn dump(image: &Image<'_>) -> misstep::Result<()> {
+fn dump(image: &Image<'_>, arm64: bool) -> misstep::Result<()> {
    match image.build_id {
       Some(id) => println!("{} build {id}", image.file_name()),
       None => println!("{} without a build ID", image.file_name()),
@@ -768,7 +816,7 @@ fn dump(image: &Image<'_>) -> misstep::Result<()> {
 
       println!("   {:<40} {:#010x}{note}", entry.name, entry.handler);
    }
-   let http = if image.function_starts.is_some() {
+   let http = if arm64 {
       phoenix_sigs::macos::http_transport(image)
    } else {
       DesktopHttpTransport::locate(image)
@@ -903,15 +951,16 @@ impl Tools<'_> {
       }
    }
 
-   fn refs(&self, target: usize) {
+   fn refs(&self, target: usize, end: Option<usize>) {
+      let end = end.unwrap_or(target + 1);
       if self.arm64 {
-         self.print_arm64_refs(target..target + 1);
+         self.print_arm64_refs(target..end);
          for pointer in self.image.pointers_to(target).into_iter().take(64) {
             println!("   pointer at {}", self.at(pointer));
          }
          return;
       }
-      let code = x86::code_refs(self.image, target..target + 1);
+      let code = x86::code_refs(self.image, target..end);
       let pointers = self.image.pointers_to(target);
       println!(
          "{}: {} code refs, {} pointers",
