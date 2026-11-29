@@ -241,9 +241,9 @@ mod radius {
       }
    }
 
-   /// Linux `WgpuRenderer::draw` takes all six `SysV` integer registers
-   /// (`rdi..r9`) and returns a 16-byte `(rax, rdx)` pair (`Result`).
-   #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+   /// Linux `WgpuRenderer::draw` takes six integer registers (`rdi..r9` or
+   /// `x0..x5`) and returns a 16-byte `Result` in `(rax, rdx)` or `(x0, x1)`.
+   #[cfg(all(any(x86_desktop, arm64_desktop), target_os = "linux"))]
    mod abi {
       use std::sync::OnceLock;
 
@@ -271,9 +271,10 @@ mod radius {
          let Some(orig) = ORIG_DRAW.get().copied() else {
             return DrawRet(0, 0);
          };
-         // SAFETY: `a1` (`rsi`) is `&Scene`; `_guard` restores radii on exit.
+         // SAFETY: `a1` (`rsi` or `x1`) is `&Scene`; `_guard` restores radii on
+         // exit.
          let _guard = unsafe { super::scale_scene_radii(a1) };
-         // SAFETY: forwarding all six `SysV` register arguments to `orig`.
+         // SAFETY: forwarding all six register arguments to `orig`.
          unsafe { orig(a0, a1, a2, a3, a4, a5) }
       }
    }
@@ -307,7 +308,7 @@ mod radius {
 
    /// macOS `MetalRenderer::draw(&mut self, scene: &Scene)` takes `(x0, x1)`
    /// and returns `()`.
-   #[cfg(arm64_desktop)]
+   #[cfg(all(arm64_desktop, target_os = "macos"))]
    mod abi {
       use std::sync::OnceLock;
 

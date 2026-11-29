@@ -12,6 +12,8 @@
 //! 4-byte `u32` color in its epilogue while `get_mut` returns `&mut u32`
 //! directly.
 
+use phoenix_hook::image::Format;
+
 use crate::{
    Found,
    index::{
@@ -796,8 +798,8 @@ fn decode_eq_layout(
 /// `--radius-scale` corner-radius scaling.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SceneDraw {
-   /// `WgpuRenderer::draw` / `D3D` renderer `draw` (x86-64) or
-   /// `MetalRenderer::draw` (macOS arm64), taking `(renderer, scene, ...)`.
+   /// `WgpuRenderer::draw` (Linux), `DirectXRenderer::draw` (Windows), or
+   /// `MetalRenderer::draw` (macOS), taking `(renderer, scene, ...)`.
    pub draw:    usize,
    /// Byte offset of `Vec<Quad>` (`cap`, `ptr`, `len`) inside `gpui::Scene`.
    pub quads:   usize,
@@ -810,13 +812,13 @@ pub struct SceneDraw {
 /// `Scene::quads` across Windows, Linux, and macOS.
 pub fn scene_draw(ix: &Index<'_>) -> Found<SceneDraw> {
    match ix.isa {
-      Isa::X86_64 { .. } => scene_draw_x64(ix),
-      Isa::Aarch64 => scene_draw_arm64(ix),
+      Isa::Aarch64 if ix.image.format == Format::MachO => scene_draw_metal(ix),
+      Isa::X86_64 { .. } | Isa::Aarch64 => scene_draw_formatted(ix),
       Isa::Thumb2 => Err("scene draw locator requires x86-64 or arm64".to_owned()),
    }
 }
 
-fn scene_draw_x64(ix: &Index<'_>) -> Found<SceneDraw> {
+fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
    const ANCHOR: &[u8] = b"scene too large:";
    let text = one("scene template", &ix.text(ANCHOR))?;
    let formatter = ix
@@ -841,8 +843,9 @@ fn scene_draw_x64(ix: &Index<'_>) -> Found<SceneDraw> {
 
    // Only inspect loads before the template address load inside `formatter`.
    // When `formatter` returns a struct via hidden `sret`, `&Scene` shifts from
-   // arg 1 to arg 2 (`rdx` -> `r8` on Win64, `rsi` -> `rdx` on SysV); `draw`
-   // itself always receives `&Scene` in arg 1 (`rdx` on Win64, `rsi` on SysV).
+   // arg 1 to arg 2 (`rdx` -> `r8` on Win64, `rsi` -> `rdx` on SysV, while
+   // arm64 passes `sret` in `x8`); `draw` itself always receives `&Scene` in
+   // arg 1.
    let steps = formatter.steps();
    let template_at = steps
       .iter()
@@ -857,7 +860,8 @@ fn scene_draw_x64(ix: &Index<'_>) -> Found<SceneDraw> {
    let scene_regs: &[u8] = match ix.isa {
       Isa::X86_64 { win64: true } => &[2, 8],
       Isa::X86_64 { win64: false } => &[6, 2],
-      _ => &[],
+      Isa::Aarch64 => &[1],
+      Isa::Thumb2 => &[],
    };
    let mut matched = Vec::new();
    for &scene_reg in scene_regs {
@@ -908,6 +912,9 @@ fn scene_draw_x64(ix: &Index<'_>) -> Found<SceneDraw> {
       let Ok(func) = ix.func(addr) else {
          return false;
       };
+      if ix.isa == Isa::Aarch64 {
+         return find_arm64_quads_offset(ix, func) == Some(quads);
+      }
       ix.image
          .read(func.start, func.end - func.start)
          .is_some_and(|body| has_x64_quad_stride(body, func.start as u64))
@@ -1195,7 +1202,7 @@ fn has_x64_quad_stride(code: &[u8], ip: u64) -> bool {
    false
 }
 
-fn scene_draw_arm64(ix: &Index<'_>) -> Found<SceneDraw> {
+fn scene_draw_metal(ix: &Index<'_>) -> Found<SceneDraw> {
    let exact_loader = |needle: &[u8], label: &str| -> Found<Func<'_>> {
       let mut funcs = Vec::new();
       for hit in ix.text(needle) {
