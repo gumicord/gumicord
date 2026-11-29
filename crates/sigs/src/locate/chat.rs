@@ -1,14 +1,19 @@
 //! The chat pane's message commands (reply, edit), which the message menu's
 //! items and the row's hover buttons run.
 
+use phoenix_hook::arm64::Insn;
+
 use crate::{
    Found,
    index::{
       Func,
       Index,
+      Isa,
+      Native,
       Op,
       Step,
    },
+   one,
 };
 
 /// The menu items' handlers for one command each, and the pane's type.
@@ -49,10 +54,10 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
    let shim = runner
       .callers()
       .iter()
-      .max_by_key(|func| func.callers().iter().count())
+      .max_by_key(|func| func.flat_callers().iter().count())
       .copied()
       .ok_or("message command runner has no callers")?;
-   let callbacks = shim.callers();
+   let callbacks = shim.flat_callers();
    let callback = |command| {
       let found = callbacks
          .iter()
@@ -152,14 +157,16 @@ fn menu_item_runs(ix: &Index<'_>, id: &[u8], handler: usize) -> bool {
    })
 }
 
-/// Whether `func` calls `shim` with `command` in the second argument.
+/// Whether `func` calls `shim` with `command` in the second argument. A
+/// short arm64 shim is inlined into the flattened steps, which then reach
+/// its first instruction in place of the call.
 fn passes(ix: &Index<'_>, func: &Func<'_>, shim: usize, command: u64) -> bool {
    let Some(arg) = ix.isa.arg(1) else {
       return false;
    };
-   let steps = func.steps();
+   let steps = func.flat_steps();
    steps.iter().enumerate().any(|(at, step)| {
-      step.op == Op::Call(shim)
+      (step.op == Op::Call(shim) || step.at == shim)
          && steps[..at].iter().rev().take(6).find_map(|step| {
             match step.op {
                Op::Imm { reg, value } if reg == arg => Some(value == command),
@@ -172,6 +179,9 @@ fn passes(ix: &Index<'_>, func: &Func<'_>, shim: usize, command: u64) -> bool {
 
 /// The 16 bytes the callback compares the pane's type with.
 fn pane_type(ix: &Index<'_>, callback: &Func<'_>) -> Found<[u8; 16]> {
+   if ix.isa == Isa::Aarch64 {
+      return built_type(ix, callback);
+   }
    let target = callback
       .steps()
       .iter()
@@ -213,4 +223,55 @@ fn handler(ix: &Index<'_>, callback: &Func<'_>) -> Found<usize> {
    ix.loaders(vtable..vtable + 1)
       .one("pane command handler")
       .map(|func| func.start)
+}
+
+/// The pane type an arm64 callback builds as two `movz` + three `movk`
+/// halves. The compare doesn't order them, so the order is the one whose 16
+/// bytes the image also keeps as data.
+fn built_type(ix: &Index<'_>, callback: &Func<'_>) -> Found<[u8; 16]> {
+   let mut regs = [(0u64, 0u8); 32];
+   let mut halves = Vec::new();
+   for step in callback.flat_steps() {
+      match step.native {
+         Native::Arm64(Insn::MovZ {
+            rd,
+            imm,
+            wide: true,
+         }) => regs[usize::from(rd)] = (imm, 1),
+         Native::Arm64(Insn::MovK {
+            rd,
+            imm,
+            shift,
+            wide: true,
+         }) => {
+            let (value, set) = &mut regs[usize::from(rd)];
+            *value = *value & !(0xFFFF << shift) | u64::from(imm) << shift;
+            *set += 1;
+            if *set == 4 {
+               halves.push(*value);
+            }
+         },
+         _ => {
+            for (reg, slot) in regs.iter_mut().enumerate() {
+               if step.writes & 1 << reg != 0 {
+                  *slot = (0, 0);
+               }
+            }
+         },
+      }
+   }
+   let mut types = Vec::new();
+   for &low in &halves {
+      for &high in halves.iter().filter(|&&high| high != low) {
+         let mut bytes = [0; 16];
+         bytes[..8].copy_from_slice(&low.to_le_bytes());
+         bytes[8..].copy_from_slice(&high.to_le_bytes());
+         if !ix.text(&bytes).is_empty() {
+            types.push(bytes);
+         }
+      }
+   }
+   types.sort_unstable();
+   types.dedup();
+   one("pane type", &types)
 }

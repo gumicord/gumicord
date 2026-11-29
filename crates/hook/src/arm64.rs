@@ -55,6 +55,13 @@ pub enum Insn {
       imm:  u64,
       wide: bool,
    },
+   /// `movk rd, #imm, lsl #shift`, which keeps `rd`'s other bits.
+   MovK {
+      rd:    Reg,
+      imm:   u16,
+      shift: u8,
+      wide:  bool,
+   },
    /// `movn rd, #imm` (the value is `!imm`).
    MovN {
       rd:   Reg,
@@ -240,6 +247,14 @@ pub fn decode(word: u32, pc: usize) -> Insn {
             wide,
          }
       },
+      _ if word & 0x7F80_0000 == 0x7280_0000 => {
+         Insn::MovK {
+            rd,
+            imm: ((word >> 5) & 0xFFFF) as u16,
+            shift: (16 * ((word >> 21) & 3)) as u8,
+            wide,
+         }
+      },
       _ if word & 0x7F80_0000 == 0x1280_0000 => {
          let hw = (word >> 21) & 3;
          Insn::MovN {
@@ -409,6 +424,12 @@ fn format_insn(word: u32, pc: usize) -> String {
          format!("ldadd{suffix} {}, {}, [{}]", x(rs, wide), x(rt, wide), sp(rn))
       },
       Insn::MovZ { rd, imm, wide } => format!("mov {}, #{imm:#x}", x(rd, wide)),
+      Insn::MovK {
+         rd,
+         imm,
+         shift,
+         wide,
+      } => format!("movk {}, #{imm:#x}, lsl #{shift}", x(rd, wide)),
       Insn::MovN { rd, imm, wide } => format!("movn {}, #{imm:#x}", x(rd, wide)),
       Insn::MovReg { rd, rm, wide } => format!("mov {}, {}", x(rd, wide), x(rm, wide)),
       Insn::Cset { rd, cond } => format!("cset {}, {}", x(rd, false), cond_name(cond)),
