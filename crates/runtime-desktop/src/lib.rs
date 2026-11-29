@@ -352,11 +352,6 @@ pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
          phoenix_runtime::start_hooked(&Desktop, image, registry, home, bundled)
       })()
    };
-   // The runtime state (and Gumicord's home) exists now, so apply the saved
-   // font choice before the first text layout.
-   if started.is_ok() {
-      gpui::apply_font_choice();
-   }
    // Without a runtime `started` never runs, so the offer to update is made
    // here.
    if started.is_err() && !health::snapshot().critical_failures().is_empty() {
