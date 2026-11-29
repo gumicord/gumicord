@@ -232,7 +232,7 @@ pub fn invalidate_discord_windows() {
 }
 
 /// The message id currently being rendered on this thread on macOS arm64.
-#[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+#[cfg(arm64_desktop)]
 pub fn current_rendering_message_id() -> u64 {
    arm64::current_rendering_message_id()
 }
@@ -245,7 +245,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    }
 
    if !crate::X86_CODE {
-      #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+      #[cfg(arm64_desktop)]
       arm64::install(image, ix);
       return;
    }
@@ -545,7 +545,7 @@ mod tests {
 /// the 0x20-byte `AnyElement` through `x8`, which a Rust `extern "C"` function
 /// returning [`RawAnyElement`] does too, so the detour is native. Extra stack
 /// words are read from the caller's frame and passed back unchanged.
-#[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+#[cfg(arm64_desktop)]
 mod arm64 {
    use std::sync::{
       OnceLock,

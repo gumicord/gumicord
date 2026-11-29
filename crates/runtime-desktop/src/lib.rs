@@ -184,10 +184,10 @@ pub(crate) unsafe fn hook_sret<F: Copy>(
 ) -> Option<F> {
    const { assert!(size_of::<F>() == size_of::<usize>()) };
    // SAFETY: forwarded from the caller.
-   #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+   #[cfg(arm64_desktop)]
    let hooked = unsafe { image.hook_sret_entry(target, detour) };
    // SAFETY: forwarded from the caller.
-   #[cfg(not(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux"))))]
+   #[cfg(not(arm64_desktop))]
    let hooked = unsafe { image.hook_entry(target, detour) };
    let orig = match hooked {
       Ok(orig) => orig,
@@ -256,7 +256,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
       feature("headers", || headers::install(&image, header));
       feature("message", || message::install(&image));
    } else {
-      #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+      #[cfg(arm64_desktop)]
       feature("headers", || headers::arm64::install(&image));
    }
    feature("counts", || counts::install(&image, &ix));
@@ -296,7 +296,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
       // Before the direct-call hooks: READY is found from the handler's first
       // call, which reads as the hook's jump once the handler is hooked.
       feature("ready", || ready::install(&image, &ix));
-      #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+      #[cfg(arm64_desktop)]
       feature("direct_calls", || route_direct_calls(&image));
       discord::install(&image);
       critical(
@@ -308,7 +308,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
          accessories::install_optimistic_delete(&image, &ix);
       });
    }
-   #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+   #[cfg(arm64_desktop)]
    feature("message_writer", || message::writer::install(&image));
    health::log_summary();
    located::save();
@@ -459,7 +459,7 @@ fn keep_pages_over_frame(image: &Image<'static>) {
 /// handler directly past the registry (macOS deletes your own message that
 /// way). Each stub passes its own trampoline in `x3` so events missing from the
 /// registry still fall back to Discord's original handler.
-#[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+#[cfg(arm64_desktop)]
 fn route_direct_calls(image: &Image<'static>) {
    let detour = phoenix_runtime::gateway::entry_detour_with_fallback();
    let handlers = phoenix_runtime::gateway::handlers();

@@ -1,99 +1,39 @@
 //! Locators written once per source tree on [`Index`] queries. Each runs on
 //! every binary of its [`Family`], whatever the ISA.
 
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod call_idle;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod channel;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod chat;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod clickable;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod commands;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod composer;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod counts;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod dismiss_stack;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod message;
 pub mod menu;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod ready;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod server_tooltip;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod settings;
 pub mod spotify;
 pub mod staff;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod sticker;
 
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod gpui;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod mana_theme;
 
 use crate::{
@@ -179,11 +119,7 @@ pub const LOCATORS: &[Locator] = &[
       families: DESKTOP,
       run:      |ix| spotify::idle_activity(ix).map(|patch| format!("{patch:x?}")),
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "gpui builders",
       families: DESKTOP,
@@ -195,21 +131,13 @@ pub const LOCATORS: &[Locator] = &[
       families: DESKTOP,
       run:      |ix| composer::composer_buttons(ix).map(|func| format!("{func:#x}")),
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "sticker send",
       families: DESKTOP,
       run:      |ix| sticker::sticker_send(ix).and_then(|func| hookable(ix, func)),
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "sticker gates",
       families: DESKTOP,
@@ -220,41 +148,25 @@ pub const LOCATORS: &[Locator] = &[
       families: DESKTOP,
       run:      |ix| menu::submenu(ix).map(|layout| format!("{layout:x?}")),
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "pane commands",
       families: DESKTOP,
       run:      |ix| chat::pane_commands(ix).map(|found| format!("{found:x?}")),
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "clickable",
       families: DESKTOP,
       run:      |ix| clickable::clickable(ix).map(|found| format!("{found:x?}")),
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "commands",
       families: DESKTOP,
       run:      |ix| commands::commands(ix).map(|found| format!("{found:x?}")),
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "client new",
       families: DESKTOP,
@@ -273,21 +185,13 @@ pub const LOCATORS: &[Locator] = &[
             .map(|check| format!("{:#x}, intention +{:#x}", check.func, check.intention))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "message row",
       families: DESKTOP,
       run:      |ix| message::message_row(ix).map(|row| format!("{row:x?}")),
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "message body",
       families: DESKTOP,
@@ -297,11 +201,7 @@ pub const LOCATORS: &[Locator] = &[
             .map(|body| format!("{body:x?}"))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "settings label",
       families: DESKTOP,
@@ -314,11 +214,7 @@ pub const LOCATORS: &[Locator] = &[
          })
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "settings visibility",
       families: DESKTOP,
@@ -332,11 +228,7 @@ pub const LOCATORS: &[Locator] = &[
          })
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "settings section",
       families: DESKTOP,
@@ -345,11 +237,7 @@ pub const LOCATORS: &[Locator] = &[
             .map(|section| format!("{:#x} (page +{:#x})", section.func, section.page_offset))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "settings sidebar rows",
       families: DESKTOP,
@@ -372,11 +260,7 @@ pub const LOCATORS: &[Locator] = &[
          ))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "settings title",
       families: DESKTOP,
@@ -392,11 +276,7 @@ pub const LOCATORS: &[Locator] = &[
          ))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "settings page changed",
       families: DESKTOP,
@@ -406,11 +286,7 @@ pub const LOCATORS: &[Locator] = &[
             .and_then(|func| hookable(ix, func))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "mana theme",
       families: DESKTOP,
@@ -431,11 +307,7 @@ pub const LOCATORS: &[Locator] = &[
          })
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "scene draw",
       families: DESKTOP,
@@ -452,11 +324,7 @@ pub const LOCATORS: &[Locator] = &[
          })
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "optimistic delete",
       families: DESKTOP,
@@ -471,11 +339,7 @@ pub const LOCATORS: &[Locator] = &[
          })
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "call idle",
       families: DESKTOP,
@@ -490,11 +354,7 @@ pub const LOCATORS: &[Locator] = &[
          ))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "pending counts",
       families: DESKTOP,
@@ -512,11 +372,7 @@ pub const LOCATORS: &[Locator] = &[
          ))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "home count",
       families: DESKTOP,
@@ -525,11 +381,7 @@ pub const LOCATORS: &[Locator] = &[
          hookable(ix, counts::home_count(ix, found.friend_requests)?)
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "home badge",
       families: DESKTOP,
@@ -538,11 +390,7 @@ pub const LOCATORS: &[Locator] = &[
          hookable(ix, counts::home_badge(ix, found.friend_requests)?)
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "relationship counts",
       families: DESKTOP,
@@ -554,11 +402,7 @@ pub const LOCATORS: &[Locator] = &[
             .map(|tallies| tallies.join(", "))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "server tooltip",
       families: DESKTOP,
@@ -571,11 +415,7 @@ pub const LOCATORS: &[Locator] = &[
          ))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "channel sidebar",
       families: DESKTOP,
@@ -609,11 +449,7 @@ pub const LOCATORS: &[Locator] = &[
          ))
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "ready text",
       families: DESKTOP,
@@ -622,11 +458,7 @@ pub const LOCATORS: &[Locator] = &[
          hookable(ix, ready::ready_text(ix, &parse)?)
       },
    },
-   #[cfg(any(
-      target_arch = "x86_64",
-      target_os = "macos",
-      all(target_os = "linux", target_arch = "aarch64")
-   ))]
+   #[cfg(desktop_locators)]
    Locator {
       name:     "ready session",
       families: DESKTOP,
@@ -744,11 +576,7 @@ fn enforced_shape(ix: &Index<'_>, steps: &[Step], this: Reg) -> bool {
 }
 
 /// `b target` at `site`.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub(crate) fn arm64_b(site: usize, target: usize) -> Found<u32> {
    const B: u32 = 0x1400_0000;
    const REACH: isize = 1 << 27;
@@ -770,11 +598,7 @@ pub(crate) fn arm64_b(site: usize, target: usize) -> Found<u32> {
 /// #i64::MAX; cmp; b.hs; ldr k, [x0, #client]; add f, f, #1; str f, [x0,
 /// #borrow]; cmp k, #2; b.ne`. It returns in registers, never touching `x8`,
 /// and sits in the `Platform` vtable right after `displays`.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub fn linux_primary_display(ix: &Index<'_>) -> Found<crate::desktop::LinuxPrimaryDisplay> {
    const HEAD: usize = 16;
    let this = ix.isa.arg(0).ok_or("no first argument register")?;
@@ -816,11 +640,7 @@ pub fn linux_primary_display(ix: &Index<'_>) -> Found<crate::desktop::LinuxPrima
 
 /// Whether `steps` store an empty `Vec` of 8-aligned items through `slot`:
 /// `mov w, #8; str xzr, [slot, #16]; stp xzr, w, [slot]`, in any order.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 fn returns_empty_vec(steps: &[Step], slot: Reg) -> bool {
    const ZERO: Reg = 31;
    steps.windows(3).any(|window| {
@@ -843,11 +663,7 @@ fn returns_empty_vec(steps: &[Step], slot: Reg) -> bool {
 
 /// The `RefCell` borrow flags `head` checks at `this`: `(step, flag register,
 /// offset)` for each `ldr flag, [this, #offset]` compared with `i64::MAX`.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 fn borrow_checks(head: &[Step], this: Reg) -> impl Iterator<Item = (usize, Reg, isize)> + '_ {
    head.iter().enumerate().filter_map(move |(at, step)| {
       let Op::Load {
@@ -869,11 +685,7 @@ fn borrow_checks(head: &[Step], this: Reg) -> impl Iterator<Item = (usize, Reg, 
 
 /// The borrow flag's offset when `head` borrows a `RefCell` at `this` and
 /// compares the word after the flag with 2, without reading a return slot.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 fn borrows_and_matches(head: &[Step], this: Reg, slot: Reg) -> Option<isize> {
    if head
       .iter()
@@ -919,11 +731,7 @@ fn borrows_and_matches(head: &[Step], this: Reg, slot: Reg) -> Option<isize> {
 /// two words, then reads `force_render` with its first byte load off the
 /// state. `request_frame` moves `status` from idle 7 to requested 5 and tail
 /// calls `Ping::ping(&self.ping)`.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub fn wayland_frame(ix: &Index<'_>) -> Found<crate::desktop::WaylandFrame> {
    const HEAD: usize = 16;
    const STATUS: isize = 0x10;
@@ -993,11 +801,7 @@ pub fn wayland_frame(ix: &Index<'_>) -> Found<crate::desktop::WaylandFrame> {
 /// `force_render`'s offset in the window state: `frame`'s first byte load off
 /// it. The state's fields sit past 4 KiB, reached through `add r, state, #n`,
 /// so each register's offset from the state is followed in instruction order.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 fn force_render(ix: &Index<'_>, head: &[Step], this: Reg, state: Reg) -> Option<usize> {
    let caller_saved = ix.isa.caller_saved();
    let mut from_state = [None::<isize>; 32];
@@ -1044,11 +848,7 @@ fn force_render(ix: &Index<'_>, head: &[Step], this: Reg, state: Reg) -> Option<
 /// Whether `body` leaves `&self.ping` (`self + 0x18`) in the first argument:
 /// the last write to it is that offset off a copy of the receiver, calls
 /// clobbering the caller-saved registers.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 fn passes_ping(ix: &Index<'_>, body: &[Step], this: Reg) -> bool {
    const PING: isize = 0x18;
    let caller_saved = ix.isa.caller_saved();
@@ -1131,11 +931,7 @@ pub fn emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
 }
 
 /// [`ready::ready_parse`] from the registry's READY handler.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 fn ready_parse<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    let registry = ix.registry()?;
    let id = registry.id("READY").ok_or("the registry has no READY")?;
@@ -1144,11 +940,7 @@ fn ready_parse<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
 
 /// `func` with the whole instructions an x86-64 entry hook displaces there.
 /// arm64 hooks always displace four.
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub fn hookable(ix: &Index<'_>, func: usize) -> Found<String> {
    match ix.isa {
       crate::index::Isa::X86_64 { .. } => {

@@ -10,7 +10,10 @@ use std::{
    },
 };
 
+#[path = "../platform.rs"] mod platform;
+
 fn main() {
+   platform::aliases();
    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo"));
    let roots = [manifest.join("src"), manifest.join("../hook/src")];
    let mut files = Vec::new();

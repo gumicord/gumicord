@@ -2,7 +2,7 @@
 //! call's argument registers, for the debug tools.
 
 use std::ops::Range;
-#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+#[cfg(x86_desktop)]
 use std::{
    ffi::c_void,
    sync::atomic::AtomicPtr,
@@ -20,7 +20,7 @@ use iced_x86::{
 
 use crate::image::Image;
 #[cfg(windows)] use crate::image::win32;
-#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+#[cfg(x86_desktop)]
 use crate::{
    Error,
    image::{
@@ -1159,7 +1159,7 @@ impl Regs {
 
 /// Called on every entry of an observed function, on the caller's thread,
 /// with the context passed to [`observe`]. It must not unwind.
-#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+#[cfg(x86_desktop)]
 pub type Observer = extern "C" fn(ctx: usize, regs: &Regs);
 
 /// Makes every call to the function at `addr` run `observer(ctx, regs)` first,
@@ -1168,7 +1168,7 @@ pub type Observer = extern "C" fn(ctx: usize, regs: &Regs);
 /// # Safety
 ///
 /// `addr` starts a function.
-#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+#[cfg(x86_desktop)]
 pub unsafe fn observe(
    image: &Image<'static>,
    addr: usize,

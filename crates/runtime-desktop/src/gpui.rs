@@ -656,7 +656,7 @@ pub fn locate(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) -> boo
 /// The arm64 builders ([`phoenix_sigs::locate::gpui::gpui`]) with every one
 /// that returns through `x8` swapped for an `image::sret_caller` thunk, so they
 /// are called the x86 way, result slot first, like the types here say.
-#[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+#[cfg(arm64_desktop)]
 fn arm64_builders(
    image: &Image<'_>,
    ix: &crate::located::LazyIndex<'_>,
@@ -685,7 +685,7 @@ fn arm64_builders(
    Ok((thunked, layout, raw))
 }
 
-#[cfg(not(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux"))))]
+#[cfg(not(arm64_desktop))]
 fn arm64_builders(
    _image: &Image<'_>,
    _ix: &crate::located::LazyIndex<'_>,
@@ -1514,7 +1514,7 @@ pub fn locate_svg(image: &Image<'static>) {
    log::info!("desktop gpui: resolved Svg builders {found:x?}");
 }
 
-#[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+#[cfg(arm64_desktop)]
 fn arm64_svg_builders(image: &Image<'_>) -> Result<desktop::SvgBuilders, String> {
    let svg = phoenix_sigs::macos::svg_builders(image)?;
    let thunk = |addr: usize| {
@@ -1529,7 +1529,7 @@ fn arm64_svg_builders(image: &Image<'_>) -> Result<desktop::SvgBuilders, String>
    })
 }
 
-#[cfg(not(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux"))))]
+#[cfg(not(arm64_desktop))]
 fn arm64_svg_builders(_image: &Image<'_>) -> Result<desktop::SvgBuilders, String> {
    Err("no arm64 Svg builders off macOS".to_owned())
 }

@@ -8,33 +8,17 @@
 
 use std::ffi::c_void;
 
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod desktop;
 #[cfg(feature = "file")] pub mod file;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod gateway_send;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod http;
 pub mod index;
 pub mod ios;
 pub mod locate;
-#[cfg(any(
-   target_arch = "x86_64",
-   target_os = "macos",
-   all(target_os = "linux", target_arch = "aarch64")
-))]
+#[cfg(desktop_locators)]
 pub mod macos;
 pub mod registry;
 
