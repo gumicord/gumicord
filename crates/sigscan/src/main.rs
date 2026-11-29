@@ -642,7 +642,7 @@ fn check(
                format!(
                   "{} (loc {}) {:x?}",
                   at(sf.into_any),
-                  at(sf.caller_loc),
+                  sf.caller_loc.map_or_else(|| "none".to_owned(), at),
                   sf.layout
                )
             }),

@@ -2041,7 +2041,9 @@ fn install_transitions(image: &Image<'static>) {
                   let _ = SCALE_FADE.set(unsafe {
                      ScaleFadeSymbols {
                         into_any:   std::mem::transmute::<usize, ScaleFadeIntoAnyFn>(into_any),
-                        caller_loc: sf.caller_loc as *const c_void,
+                        caller_loc: sf
+                           .caller_loc
+                           .map_or(std::ptr::null(), |loc| loc as *const c_void),
                         layout:     sf.layout,
                      }
                   });

@@ -774,6 +774,20 @@ fn overwrites(insn: Insn, reg: Reg) -> bool {
    regs[usize::from(reg)] != mark(usize::from(reg))
 }
 
+/// Whether straight-line `code` reads `reg` as an argument before anything
+/// overwrites it.
+fn reads_before_write(code: &[(usize, Insn)], reg: Reg) -> bool {
+   code
+      .iter()
+      .take_while(|&&(_, insn)| !overwrites(insn, reg))
+      .any(|&(_, insn)| match insn {
+         Insn::MovReg { rm, .. } => rm == reg,
+         Insn::AddImm { rn, .. } | Insn::Load { rn, .. } => rn == reg,
+         Insn::Store { rt, rn, .. } => rt == reg || rn == reg,
+         _ => pair(insn).is_some_and(|(_, rt, rt2, rn, _)| reg == rt || reg == rt2 || reg == rn),
+      })
+}
+
 /// Every call in `body` with the registers that reach it on every path, from
 /// `entry` at the start. Branches are followed, and where paths meet a
 /// register keeps a value only when they agree.
@@ -3514,25 +3528,26 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
    let (_, down_code) =
       arm64::function(image, entity_downgrade).ok_or("entity_downgrade unreadable")?;
    let weak_ptr = down_code
-      .windows(2)
-      .find_map(|pair| {
-         match (pair[0].1, pair[1].1) {
-            (
-               Insn::Load {
-                  rt,
-                  rn: 0,
-                  offset,
-                  size: 8,
-               },
-               Insn::Other(w),
-            ) if w & 0xFFFF_FC1F == 0xB100_041F
-               && ((w >> 5) & 31) == u32::from(rt)
-               && offset + 8 <= layout::ENTITY =>
-            {
-               Some(offset)
-            },
-            _ => None,
-         }
+      .iter()
+      .enumerate()
+      .find_map(|(at, &(_, insn))| {
+         let Insn::Load {
+            rt,
+            rn: 0,
+            offset,
+            size: 8,
+         } = insn
+         else {
+            return None;
+         };
+         let checks_dangling = down_code[at + 1..]
+            .iter()
+            .take(5)
+            .take_while(|&&(_, insn)| !overwrites(insn, rt))
+            .any(|&(_, insn)| {
+               matches!(insn, Insn::Other(w) if w & 0xFFFF_FC1F == 0xB100_041F && ((w >> 5) & 31) == u32::from(rt))
+            });
+         (checks_dangling && offset + 8 <= layout::ENTITY).then_some(offset)
       })
       .ok_or("WeakEntity Weak offset not found in entity_downgrade")?;
 
@@ -3544,19 +3559,28 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
    let c_set: std::collections::HashSet<usize> = set_c.iter().copied().collect();
 
    let app_entities_of = |func: usize| -> Option<(usize, usize)> {
-      let (_, code) = arm64::function(image, func)?;
+      let code = flattened_at(image, func);
       let head = &code[..code.len().min(16)];
-      head.windows(3).find_map(|w| {
-         match (w[0].1, w[1].1, w[2].1) {
-            (
-               Insn::AddImm {
-                  rd: 0,
-                  rn: 1,
-                  imm: entities,
-               },
-               Insn::MovReg { rd: 1, .. },
-               Insn::Bl { target },
-            ) if entities < 0x100 => Some((entities, target)),
+      let keeps_sret = head.iter().any(|&(_, insn)| {
+         matches!(insn, Insn::MovReg { rd: 19..=28, rm: 8, wide: true })
+      });
+      if !keeps_sret {
+         return None;
+      }
+      head.iter().enumerate().find_map(|(at, &(_, insn))| {
+         let Insn::AddImm {
+            rd: 0,
+            rn: 1,
+            imm: entities,
+         } = insn
+         else {
+            return None;
+         };
+         let call = head[at + 1..].iter().take(3).position(|&(_, insn)| overwrites(insn, 0))?;
+         let args = &head[at + 1..at + 1 + call];
+         let sets_id = args.iter().any(|&(_, insn)| matches!(insn, Insn::MovReg { rd: 1, .. }));
+         match head[at + 1 + call].1 {
+            Insn::Bl { target } if entities < 0x100 && sets_id => Some((entities, target)),
             _ => None,
          }
       })
@@ -3588,8 +3612,7 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
    let text_get = clear_winner("FieldState text_get", &ranked_get, 2)?;
    let (app_entities, entity_map_get) =
       app_entities_of(text_get).ok_or("App entity map offset not found in text_get")?;
-   let (_, text_get_code) = arm64::function(image, text_get).ok_or("text_get unreadable")?;
-   let text_get_callees: std::collections::HashSet<usize> = text_get_code
+   let text_get_callees: std::collections::HashSet<usize> = flattened_at(image, text_get)
       .iter()
       .filter_map(pick!(&(_, Insn::Bl { target }) => target))
       .collect();
@@ -3597,9 +3620,7 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
    let rts_len = u64::try_from(RICH_TEXT_STATE.len()).unwrap_or(0);
    let mut sv_hits = Vec::new();
    for &func in &set_c {
-      let Some((_, code)) = arm64::function(image, func) else {
-         continue;
-      };
+      let code = flattened_at(image, func);
       let fn_calls: Vec<(usize, usize)> = code
          .iter()
          .enumerate()
@@ -3612,7 +3633,7 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
       {
          continue;
       }
-      let takes_cx_in_x4 = code.iter().take(10).any(|&(_, i)| {
+      let takes_cx_in_x4 = code.iter().take(12).any(|&(_, i)| {
          matches!(
             i,
             Insn::MovReg {
@@ -3708,10 +3729,20 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
             &(_, Insn::MovReg { rd, rm: 8, wide: true }) if (19..=28).contains(&rd) => rd
          ))
          .unwrap_or(19);
-      let entity = code[at.saturating_sub(3)..at]
+      let x8_setup = code[at.saturating_sub(3)..at]
          .iter()
          .rev()
-         .find_map(pick!(&(_, Insn::AddImm { rd: 8, rn: 8, imm }) => imm));
+         .find_map(pick!(&(_, Insn::AddImm { rd: 8, rn, imm }) => (rn, imm)));
+      // Linux arm64 clones into a stack temporary and moves it into the field
+      // with one `stp q, q`.
+      let entity = match x8_setup {
+         Some((8, imm)) => Some(imm),
+         Some((31, _)) => code[at + 1..].iter().find_map(|&(_, insn)| {
+            let (rn, off) = simd_q_pair_store(insn)?;
+            usize::try_from(off).ok().filter(|_| rn == sret_reg)
+         }),
+         _ => None,
+      };
       let Some(entity) = entity else {
          continue;
       };
@@ -3787,40 +3818,78 @@ pub fn text_fields(image: &Image<'_>) -> Found<crate::desktop::TextFields> {
 }
 
 fn arm64_field_state_new(image: &Image<'_>) -> Found<(usize, usize, usize, [usize; 3])> {
-   const SINGLE_PREFIX: [u8; 16] = [
-      0xE3, 0x03, 0x01, 0xAA, // mov x3, x1
-      0xE2, 0x03, 0x00, 0xAA, // mov x2, x0
-      0xE0, 0x03, 0x08, 0xAA, // mov x0, x8
-      0x01, 0x00, 0x80, 0x52, // mov w1, #0
-   ];
    const MULTI_PREFIX: [u8; 16] = [
       0xE3, 0x03, 0x01, 0xAA, // mov x3, x1
       0xE2, 0x03, 0x00, 0xAA, // mov x2, x0
       0xE0, 0x03, 0x08, 0xAA, // mov x0, x8
       0x21, 0x00, 0x80, 0x52, // mov w1, #1
    ];
-   let tail_target = |at: usize| -> Option<usize> {
+   let thunk = |at: usize| -> Option<(bool, usize)> {
       if !image.is_function(at) {
          return None;
       }
-      let word = image.read_u32(at + 16)?;
-      match arm64::decode(word, at + 16) {
-         Insn::B { target } => Some(target),
+      let [
+         Insn::MovReg {
+            rd: 3,
+            rm: 1,
+            wide: true,
+         },
+         Insn::MovReg {
+            rd: 2,
+            rm: 0,
+            wide: true,
+         },
+         Insn::MovReg {
+            rd: 0,
+            rm: 8,
+            wide: true,
+         },
+         flag,
+         Insn::B { target },
+      ] = decoded(image, at, 5)[..]
+      else {
+         return None;
+      };
+      match flag {
+         Insn::MovZ {
+            rd: 1,
+            imm: 1,
+            wide: false,
+         } => Some((true, target)),
+         Insn::MovZ {
+            rd: 1,
+            imm: 0,
+            wide: false,
+         }
+         | Insn::MovReg {
+            rd: 1,
+            rm: 31,
+            wide: false,
+         } => Some((false, target)),
          _ => None,
       }
    };
-   let multis: HashMap<usize, usize> = image
-      .find_bytes(&MULTI_PREFIX)
-      .into_iter()
-      .filter_map(|at| Some((tail_target(at)?, at)))
-      .collect();
+   let inners: Vec<usize> = sorted(
+      image
+         .find_bytes(&MULTI_PREFIX)
+         .into_iter()
+         .filter_map(|at| pick!(in thunk(at)?, (true, inner) => inner))
+         .collect(),
+   );
 
    let mut pairs = Vec::new();
-   for single in image.find_bytes(&SINGLE_PREFIX) {
-      let Some(inner) = tail_target(single) else {
-         continue;
-      };
-      let Some(&multi) = multis.get(&inner) else {
+   for inner in inners {
+      let thunks = refs_to(image, &[inner])
+         .into_iter()
+         .filter_map(|(site, _)| {
+            let at = site.checked_sub(16)?;
+            thunk(at).filter(|&(_, target)| target == inner).map(|(multiline, _)| (multiline, at))
+         })
+         .collect::<Vec<_>>();
+      let (Some(single), Some(multi)) = (
+         thunks.iter().find_map(|&(multiline, at)| (!multiline).then_some(at)),
+         thunks.iter().find_map(|&(multiline, at)| multiline.then_some(at)),
+      ) else {
          continue;
       };
       let Some((_, code)) = arm64::function(image, inner) else {
@@ -3830,41 +3899,94 @@ fn arm64_field_state_new(image: &Image<'_>) -> Found<(usize, usize, usize, [usiz
          .iter()
          .position(|&(_, insn)| insn == Insn::Ret)
          .unwrap_or(code.len());
-      let slots = code[..ret].windows(4).rev().find_map(|w| {
-         match (w[0].1, w[1].1, w[2].1, w[3].1) {
-            (
-               Insn::MovZ {
-                  rd,
-                  imm: 0xFF,
-                  wide: false,
-               },
-               Insn::Store {
-                  rt: t1,
-                  rn: b1,
-                  offset: o1,
-                  size: 1,
-               },
-               Insn::Store {
-                  rt: t2,
-                  rn: b2,
-                  offset: o2,
-                  size: 1,
-               },
-               Insn::Store {
-                  rt: t3,
-                  rn: b3,
-                  offset: o3,
-                  size: 1,
-               },
-            ) if t1 == rd && t2 == rd && t3 == rd && b1 == b2 && b2 == b3 => Some([o1, o2, o3]),
-            _ => None,
-         }
-      });
+      let tail_callee = code[..ret]
+         .iter()
+         .rev()
+         .find_map(pick!(&(_, Insn::Bl { target }) => target))
+         .and_then(|target| arm64::function(image, target));
+      let slots = arm64_none_slots(&code)
+         .or_else(|| tail_callee.and_then(|(_, callee)| arm64_none_slots(&callee)));
       if let Some(slots) = slots {
          pairs.push((single, multi, inner, slots));
       }
    }
    one("FieldState::new thunks", &pairs)
+}
+
+/// The three `Option` slots `FieldState::new` stores `0xFF` into.
+fn arm64_none_slots(code: &[(usize, Insn)]) -> Option<[usize; 3]> {
+   let ret = code
+      .iter()
+      .position(|&(_, insn)| insn == Insn::Ret)
+      .unwrap_or(code.len());
+   code[..ret].windows(3).enumerate().rev().find_map(|(at, w)| {
+      let (
+         Insn::Store {
+            rt,
+            rn,
+            offset: o1,
+            size: 1,
+         },
+         Insn::Store {
+            rt: t2,
+            rn: b2,
+            offset: o2,
+            size: 1,
+         },
+         Insn::Store {
+            rt: t3,
+            rn: b3,
+            offset: o3,
+            size: 1,
+         },
+      ) = (w[0].1, w[1].1, w[2].1)
+      else {
+         return None;
+      };
+      let feeder = code[..at].iter().rev().take(3).find(|&&(_, insn)| overwrites(insn, rt))?;
+      let none = Insn::MovZ {
+         rd: rt,
+         imm: 0xFF,
+         wide: false,
+      };
+      (feeder.1 == none && t2 == rt && t3 == rt && b2 == rn && b3 == rn)
+         .then_some([o1, o2, o3])
+   })
+}
+
+/// Whether `insns` add one to a counter at `[x0 + 0x100..]` of `App`, with
+/// argument moves allowed between the load and the add (Linux arm64).
+fn arm64_bumps_app(insns: &[(usize, Insn)]) -> bool {
+   insns.iter().enumerate().any(|(at, &(_, insn))| {
+      let Insn::Load {
+         rt: 8,
+         rn: 0,
+         offset,
+         size: 8,
+      } = insn
+      else {
+         return false;
+      };
+      let rest = &insns[at + 1..];
+      let Some(add) = rest.iter().take(6).position(|&(_, insn)| overwrites(insn, 8)) else {
+         return false;
+      };
+      offset >= 0x100
+         && rest[add].1
+            == Insn::AddImm {
+               rd: 8,
+               rn: 8,
+               imm: 1,
+            }
+         && rest.get(add + 1).map(|&(_, insn)| insn)
+            == Some(Insn::Store {
+               rt: 8,
+               rn: 0,
+               offset,
+               size: 8,
+            })
+         && !rest[..add].iter().any(|&(_, insn)| overwrites(insn, 0))
+   })
 }
 
 fn arm64_pick_cx_new(
@@ -3873,33 +3995,6 @@ fn arm64_pick_cx_new(
    inner: usize,
    name: &str,
 ) -> Found<(usize, usize, usize, usize)> {
-   let has_app_bump = |insns: &[(usize, Insn)]| {
-      insns.windows(3).any(|w| {
-         matches!(
-            (w[0].1, w[1].1, w[2].1),
-            (
-               Insn::Load {
-                  rt: 8,
-                  rn: 0,
-                  offset: o1,
-                  size: 8,
-               },
-               Insn::AddImm {
-                  rd: 8,
-                  rn: 8,
-                  imm: 1,
-               },
-               Insn::Store {
-                  rt: 8,
-                  rn: 0,
-                  offset: o2,
-                  size: 8,
-               },
-            ) if o1 == o2 && o1 >= 0x100
-         )
-      })
-   };
-
    let mut matches = Vec::new();
    for func in loaders(image, &[ctor]) {
       let Some((start, end)) = image.function_bounds(func) else {
@@ -3910,55 +4005,76 @@ fn arm64_pick_cx_new(
       }
       let flat = flattened_at(image, func);
       let head_len = flat.len().min(24);
-      let bumps_app = has_app_bump(&flat[..head_len])
+      let bumps_app = arm64_bumps_app(&flat[..head_len])
          || flat[..head_len]
             .iter()
             .find_map(pick!(&(_, Insn::Bl { target }) => arm64::function(image, target).map(|(_, body)| body)?))
-            .is_some_and(|body| body.len() <= 12 && has_app_bump(&body));
+            .is_some_and(|body| body.len() <= 12 && arm64_bumps_app(&body));
       if !bumps_app {
          continue;
       }
-      let fn_calls: Vec<usize> = flat
+      let call_target = |insn: Insn| pick!(in insn, Insn::Bl { target } | Insn::B { target } => target);
+      let Some(ctor_at) = flat
          .iter()
-         .filter_map(pick!(&(_, Insn::Bl { target } | Insn::B { target }) => target))
-         .collect();
-      let Some(pos) = fn_calls.iter().position(|&c| c == ctor || c == inner) else {
+         .position(|&(_, insn)| call_target(insn).is_some_and(|c| c == ctor || c == inner))
+      else {
          continue;
       };
-      if pos < 4 || pos + 1 >= fn_calls.len() {
+      let before = flat[..ctor_at]
+         .iter()
+         .filter_map(|&(_, insn)| call_target(insn))
+         .collect::<Vec<_>>();
+      let pos = before.len();
+      if pos < 4 {
          continue;
       }
-      let entity_clone = fn_calls[pos - 3];
-      let entity_downgrade = fn_calls[pos - 1];
-      let weak_drop = fn_calls[pos + 1];
+      // `(out, app, window)`: monomorphs whose closure captures a third argument
+      // keep `x2`, and the runtime can't call those.
+      if reads_before_write(&flat[..ctor_at], 2) {
+         continue;
+      }
+      let entity_clone = before[pos - 3];
+      let entity_downgrade = before[pos - 1];
+      let after = &flat[ctor_at + 1..];
+      let calls_after = after
+         .iter()
+         .enumerate()
+         .filter_map(|(at, &(_, insn))| Some((at, call_target(insn)?)));
+      let weak_drop = calls_after.enumerate().find_map(|(skipped, (at, target))| {
+         let frees_weak = matches!(
+            after[at.checked_sub(1)?].1,
+            Insn::AddImm {
+               rd: 0,
+               imm: 0x10,
+               ..
+            }
+         ) && after[at.saturating_sub(3)..at - 1]
+            .iter()
+            .any(|&(_, insn)| matches!(insn, Insn::MovZ { imm: 1, .. }));
+         frees_weak.then_some((skipped, target))
+      });
+      let Some((skipped, weak_drop)) = weak_drop else {
+         continue;
+      };
       let down_ok = arm64::function(image, entity_downgrade).is_some_and(|(_, body)| {
-         body.len() <= 20
+         body.len() <= 32
             && body
                .iter()
                .any(|&(_, i)| matches!(i, Insn::Other(w) if w & 0xFFFF_FC1F == 0xB100_041F))
       });
-      let weak_ok = flat.windows(3).any(|w| {
-         matches!(
-            (w[0].1, w[1].1, w[2].1),
-            (
-               Insn::MovZ { imm: 1, .. },
-               Insn::AddImm {
-                  rd: 0,
-                  imm: 0x10,
-                  ..
-               },
-               Insn::Bl { target } | Insn::B { target },
-            ) if target == weak_drop
-         )
-      });
-      if down_ok && weak_ok {
-         matches.push((func, entity_clone, entity_downgrade, weak_drop));
+      if down_ok {
+         matches.push((skipped, func, entity_clone, entity_downgrade, weak_drop));
       }
    }
-   matches.sort_by_key(|&(func, ..)| func);
+   // A builder that drops the weak handle right after the constructor sets no
+   // props in between.
+   matches.sort_unstable();
    matches
       .into_iter()
       .next()
+      .map(|(_, func, entity_clone, entity_downgrade, weak_drop)| {
+         (func, entity_clone, entity_downgrade, weak_drop)
+      })
       .ok_or_else(|| format!("{name} not found"))
 }
 
@@ -4133,8 +4249,10 @@ pub fn scale_fade(image: &Image<'_>) -> Found<crate::desktop::ScaleFade> {
    let caller_loc = loads[call_at.saturating_sub(8)..call_at]
       .iter()
       .rev()
-      .find_map(|load| load.and_then(pick!((1, addr) => addr)))
-      .ok_or("ScaleFade caller_loc (x1) not found")?;
+      .find_map(|load| load.and_then(pick!((1, addr) => addr)));
+   if caller_loc.is_none() && reads_before_write(&flattened_at(image, into_any), 1) {
+      return Err("ScaleFade caller_loc (x1) not found".to_owned());
+   }
 
    let mut clamped_fp = [false; 32];
    for &(_, insn) in &body[..call_at] {

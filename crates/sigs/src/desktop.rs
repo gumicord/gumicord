@@ -3871,7 +3871,8 @@ pub struct ScaleFadeLayout {
 #[derive(Debug, Clone, Copy)]
 pub struct ScaleFade {
    pub into_any:   usize,
-   pub caller_loc: usize,
+   /// `None` where `into_any` takes no `Location` (Linux arm64).
+   pub caller_loc: Option<usize>,
    pub layout:     ScaleFadeLayout,
 }
 
