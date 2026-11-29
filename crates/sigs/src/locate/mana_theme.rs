@@ -806,6 +806,9 @@ pub struct SceneDraw {
    /// Byte offset of `Vec<Shadow>` inside `gpui::Scene`, where the binary
    /// names it in its scene-size panic and confirms the `Shadow` layout.
    pub shadows: Option<usize>,
+   /// Byte offset of Vec<Image> inside gpui::Scene, where the binary
+   /// names it in its scene-size panic and confirms the Image layout.
+   pub images: Option<usize>,
 }
 
 /// Locates the GPUI renderer's `draw(&mut self, scene: &Scene)` and
@@ -840,6 +843,7 @@ fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
    };
    let quad_idx = piece_idx(b"quads").ok_or("scene template has no quads")?;
    let shadow_idx = piece_idx(b"shadows");
+   let image_idx = piece_idx(b"images");
 
    // Only inspect loads before the template address load inside `formatter`.
    // When `formatter` returns a struct via hidden `sret`, `&Scene` shifts from
@@ -886,12 +890,13 @@ fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
          matched.push((
             quads,
             shadow_idx.and_then(|idx| lens[idx].checked_sub(0x10)),
+            image_idx.and_then(|idx| lens[idx].checked_sub(0x10)),
          ));
       }
    }
    matched.sort_unstable();
    matched.dedup();
-   let (quads, shadows) = one("Scene::quads offset", &matched)?;
+   let (quads, shadows, images) = one("Scene::quads offset", &matched)?;
 
    let draw = formatter.callers().one("renderer draw")?;
    // `draw` must read `Scene::quads` `ptr` or `len` through a register or
@@ -932,6 +937,7 @@ fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
       draw: draw.start,
       quads,
       shadows,
+      images,
    })
 }
 
@@ -1241,6 +1247,7 @@ fn scene_draw_metal(ix: &Index<'_>) -> Found<SceneDraw> {
       draw: draw.start,
       quads,
       shadows: None,
+      images: None,
    })
 }
 
