@@ -382,9 +382,9 @@ mod tests {
    #[test]
    fn keeps_other_links_as_they_are() {
       assert_eq!(
-         file("https://gumi.azswkhn.f5.si/plugins/translate.js?v=2#top"),
+         file("https://gumicord.azswkhn.f5.si/plugins/translate.js?v=2#top"),
          (
-            "https://gumi.azswkhn.f5.si/plugins/translate.js?v=2".to_owned(),
+            "https://gumicord.azswkhn.f5.si/plugins/translate.js?v=2".to_owned(),
             "translate".to_owned()
          )
       );
