@@ -30,16 +30,15 @@ use crate::{
 };
 /// This build's version, `<UTC commit date>-<short hash>` (`build.rs`).
 pub const VERSION: &str = env!("PHOENIX_VERSION");
-/// Where GumiCord publishes `version.json`, `plugins/` and `discord.json`.
-/// GumiCord has no site yet, so this is unset and every check fails closed:
-/// the launchers never fall back to another project's assets.
-pub const ASSETS: &str = "";
+/// Where GumiCord publishes `version.json`, `plugins/` and `discord.json`, on
+/// GitHub Pages behind `gumi.azswkhn.f5.si`.
+pub const ASSETS: &str = "https://gumi.azswkhn.f5.si";
 
-/// The install page. Empty until GumiCord has one.
-pub const SITE: &str = "";
+/// The install page, the same host.
+pub const SITE: &str = "https://gumi.azswkhn.f5.si";
 
-/// Whether `url` is a GumiCord asset URL. Nothing is one until [`ASSETS`] is
-/// set, so a build without a site downloads and checks nothing.
+/// Whether `url` is a GumiCord asset URL, so a build without a site downloads
+/// and checks nothing.
 #[must_use]
 pub fn asset_url(path: &str) -> Option<String> {
    (!ASSETS.is_empty()).then(|| format!("{ASSETS}{path}"))

@@ -3,10 +3,10 @@
 # loader into Discord, and a desktop entry for it. Discord's own files stay
 # untouched, so its updates never undo GumiCord.
 #
-#   curl -fsSL https://assets.gumicord.dev/plugins/gumicord-linux.sh | sh
-#   curl -fsSL https://assets.gumicord.dev/plugins/gumicord-linux.sh | sh -s -- /path/to/Discord.AppImage
-#   curl -fsSL https://assets.gumicord.dev/plugins/gumicord-linux.sh | sh -s -- --no-runtime
-#   curl -fsSL https://assets.gumicord.dev/plugins/gumicord-linux.sh | sh -s -- --uninstall
+#   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-linux.sh | sh
+#   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-linux.sh | sh -s -- /path/to/Discord.AppImage
+#   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-linux.sh | sh -s -- --no-runtime
+#   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-linux.sh | sh -s -- --uninstall
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # the launcher and the desktop entries and keeps the loader it has.
@@ -14,7 +14,7 @@
 # GUMICORD_SITE points it at a local server for testing.
 set -eu
 
-site=${GUMICORD_SITE:-https://assets.gumicord.dev}
+site=${GUMICORD_SITE:-https://gumi.azswkhn.f5.si}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 home=$data/gumicord
 entry=$data/applications/gumicord.desktop

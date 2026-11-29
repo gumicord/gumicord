@@ -79,7 +79,7 @@ const HEADER: Place = { size: 20 / 24, top: 0.04 };
 // Android and iOS draw no SVG, so they get the same icons as PNGs.
 const mobile = "bridge" in phoenix;
 const asset = (d: Platform, status: Status) =>
-  `https://assets.gumicord.dev/plugins/platform-indicators/${d}-${status}.${mobile ? "png" : "svg"}`;
+  `https://gumi.azswkhn.f5.si/plugins/platform-indicators/${d}-${status}.${mobile ? "png" : "svg"}`;
 const devices = (p: Presence) => (Object.keys(PLATFORMS) as Platform[]).filter((d) => p.platforms[d]);
 const key = (p?: Presence) => (p ? devices(p).map((d) => d + p.platforms[d]).join() : "");
 

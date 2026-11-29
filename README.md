@@ -31,13 +31,13 @@ Open [gumicord.dev](https://gumicord.dev/) and pick your platform. The install m
 - **Linux (x86-64, and arm64 in progress):** run the command below. It installs the GumiCord launcher and app menu entry, plus the same no-plugin fallback, and picks the loader that matches Discord's own architecture.
 
   ```sh
-  curl -fsSL https://assets.gumicord.dev/plugins/gumicord-linux.sh | sh
+  curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-linux.sh | sh
   ```
 
 - **macOS (Apple silicon):** run the command below. It installs a separate GumiCord app that starts a re-signed copy of Discord Phoenix with the mod loaded, keeps the copy and loader up to date, and leaves Discord's own app untouched. The copy may ask you to sign in once.
 
   ```sh
-  curl -fsSL https://assets.gumicord.dev/plugins/gumicord-macos.sh | sh
+  curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-macos.sh | sh
   ```
 
 After installing, open Discord through GumiCord and go to Settings → GumiCord. There you can toggle plugins, change their settings, install plugins from a URL or a file, edit their code, and open the JavaScript console. On desktop, `Ctrl+Shift+I` opens DevTools (`Cmd+Shift+I` on macOS).
@@ -50,7 +50,7 @@ Desktop launchers check for a newer loader before they start Discord, and plugin
 
 Plugins are how GumiCord changes Discord. Each one is a small TypeScript bundle that GumiCord runs in QuickJS with a typed `phoenix` object. A plugin can watch or change events as Discord handles them, add UI inside Discord, keep its own settings and data, and, only with permission, talk to Discord or the web.
 
-Manage plugins in Settings → GumiCord. You can turn a plugin on or off, open its page to change settings and see what it can reach, edit its code, apply updates, or uninstall it. The catalog installs bundled plugins from [assets.gumicord.dev](https://assets.gumicord.dev/). You can also install a plugin from a local `.js` file or an HTTPS link to one, including a GitHub file or a gist. TypeScript sources need to be bundled to JavaScript first.
+Manage plugins in Settings → GumiCord. You can turn a plugin on or off, open its page to change settings and see what it can reach, edit its code, apply updates, or uninstall it. The catalog installs bundled plugins from [gumi.azswkhn.f5.si](https://gumi.azswkhn.f5.si/). You can also install a plugin from a local `.js` file or an HTTPS link to one, including a GitHub file or a gist. TypeScript sources need to be bundled to JavaScript first.
 
 The bundled plugins live in [`plugins/`](plugins/). CI bundles them with esbuild ([`web/tools/bundle-plugins.ts`](web/tools/bundle-plugins.ts)) and publishes them to the same site, so installed copies can update in place.
 
@@ -214,7 +214,7 @@ A few notes from the type file are worth knowing before you start:
 - **Hooks:** gateway events are hooked by walking Phoenix's event registry by name and swapping handler pointers. On mobile, GumiCord works through Phoenix's UI-op bridge, with [sunhook](https://github.com/sunbird-tools/sunhook) inline hooks on Android and vtable swaps on iOS. On desktop it hooks GPUI builders, `libdiscord/crates/http` vtables, and native settings directly.
 - **Pre-release builds:** Phoenix is currently gated and changes often. GumiCord finds the gate and its other targets from strings and code shape rather than fixed offsets, patches the gate in current builds, and ships no-plugin desktop fallbacks for builds it has not caught up with yet.
 - **Signing:** Android builds are signed with the key in [`crates/patcher/keys/`](crates/patcher/keys/) using APK Signature Scheme v3, so updates install over each other and you stay signed in.
-- **Updates:** CI publishes loaders and plugin bundles to assets.gumicord.dev with their checksums. Desktop launchers fetch the current loader before launch, and Settings applies plugin updates in place.
+- **Updates:** CI publishes loaders and plugin bundles to gumi.azswkhn.f5.si with their checksums. Desktop launchers fetch the current loader before launch, and Settings applies plugin updates in place.
 
 ## Building from source
 
@@ -238,7 +238,7 @@ Most people only need the site above. To build GumiCord itself, start with the l
 | `docs/` | Phoenix schema generated from the documented mobile build. |
 | `plugins/` | Bundled TypeScript plugins. |
 | `scripts/` | Desktop installers and dev build helpers. |
-| `web/` | Assets CI deploys to assets.gumicord.dev. |
+| `web/` | Assets CI deploys to gumi.azswkhn.f5.si. |
 | `frida/` | Frida gadget bootstrap. |
 
 </details>

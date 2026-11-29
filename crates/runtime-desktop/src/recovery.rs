@@ -513,7 +513,7 @@ fn loaded_path() -> Result<PathBuf, String> {
 mod tests {
    #[test]
    fn reads_values_from_generated_launchers() {
-      let linux = "#!/bin/sh\nhome='/home/a/.local/share/gumicord'\nsite='https://assets.gumicord.dev'\n\
+      let linux = "#!/bin/sh\nhome='/home/a/.local/share/gumicord'\nsite='https://gumi.azswkhn.f5.si'\n\
                    fetch() { curl; }\ndiscord='/home/a/Apps/it'\\''s Discord.AppImage'\npids= gumicord=\n";
       assert_eq!(
          super::script_value(linux, "discord").as_deref(),
@@ -521,7 +521,7 @@ mod tests {
       );
       assert_eq!(
          super::script_value(linux, "site").as_deref(),
-         Some("https://assets.gumicord.dev")
+         Some("https://gumi.azswkhn.f5.si")
       );
       let macos = "#!/bin/sh\nhome='/Users/a/Library/Application \
                    Support/GumiCord'\ndiscord='/Applications/Discord \

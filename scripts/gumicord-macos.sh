@@ -4,9 +4,9 @@
 # loader inserted. Discord's own app stays untouched, so its updates never undo
 # GumiCord, and the copy is rebuilt whenever Discord changes.
 #
-#   curl -fsSL https://assets.gumicord.dev/plugins/gumicord-macos.sh | sh
-#   curl -fsSL https://assets.gumicord.dev/plugins/gumicord-macos.sh | sh -s -- "/path/to/Discord Phoenix.app"
-#   curl -fsSL https://assets.gumicord.dev/plugins/gumicord-macos.sh | sh -s -- --uninstall
+#   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-macos.sh | sh
+#   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-macos.sh | sh -s -- "/path/to/Discord Phoenix.app"
+#   curl -fsSL https://gumi.azswkhn.f5.si/plugins/gumicord-macos.sh | sh -s -- --uninstall
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # GumiCord.app where it is and keeps the loader it has.
@@ -19,7 +19,7 @@
 # groups) can't come along, so the copy may ask you to log in once.
 set -eu
 
-site=${GUMICORD_SITE:-https://assets.gumicord.dev}
+site=${GUMICORD_SITE:-https://gumi.azswkhn.f5.si}
 home="$HOME/Library/Application Support/gumicord"
 launcher_only=
 if [ "${1:-}" = --launcher-only ]; then

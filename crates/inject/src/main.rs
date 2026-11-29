@@ -594,7 +594,7 @@ mod windows {
       }
       let updated = site().and_then(|site| {
          if site.is_empty() {
-            // No GumiCord site yet: prefer a loader shipped next to the
+            // No site configured: prefer a loader shipped next to the
             // launcher (the release combo), replacing an older installed one,
             // then fall back to whatever is already installed.
             if let Some(src) = local_dll_next_to(&me) {
@@ -607,7 +607,7 @@ mod windows {
                Ok(true)
             } else {
                misstep::bail!(
-                  "phoenix.dll is not installed at {} and GumiCord has no update site yet",
+                  "phoenix.dll is not installed at {} and GumiCord has no update site configured",
                   dll.display()
                )
             };
@@ -955,7 +955,7 @@ mod windows {
       #[test]
       fn allows_https_or_localhost_sites() {
          for ok in [
-            "https://assets.gumicord.dev",
+            "https://gumi.azswkhn.f5.si",
             "http://127.0.0.1:8765",
             "http://localhost",
             "http://localhost/x",
@@ -963,7 +963,7 @@ mod windows {
             assert!(super::site_allowed(ok), "{ok}");
          }
          for bad in [
-            "http://assets.gumicord.dev",
+            "http://gumi.azswkhn.f5.si",
             "http://localhost.evil.com",
             "http://127.0.0.1.evil.com",
             "ftp://x",
